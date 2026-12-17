@@ -23,6 +23,7 @@ from lib.m3u import (
     read_entries,
     read_m3u8,
     read_source,
+    safe_name,
     write_m3u8,
 )
 from lib.paths import (
@@ -43,6 +44,12 @@ from lib.catalog.links import (
     _build_by_base_index,
     _classify_link,
 )
+from lib.exclusion import (
+    build_exclude_tokens,
+    effective_exclude_names,
+    is_playlist_excluded,
+    load_exclude_names,
+)
 from playlists.build import build_playlists, plan_playlist
 
 from app.services.guard import confine, resolve_in
@@ -60,6 +67,10 @@ _PL_SNAPS = {}  # name -> deque of snapshot dicts, maxlen ~20
 _PL_STATE_LOCK = threading.Lock()  # guards _PL_LOCKS / _PL_SNAPS dicts
 MAX_SNAPSHOTS = 20
 HISTORY_DIR = ".history"
+
+# playlist meta cache: (name, mtime_ns, size) -> meta dict
+# invalidated whenever a playlist file is created/renamed/deleted/edited
+_PL_META_CACHE: dict = {}
 
 
 def _pl_lock(name):
@@ -147,12 +158,20 @@ def _playlist_cover_url(pl_dir, name):
 
 def _playlist_meta(pl_dir, name):
     """{name, path, kind, source_id, cover, count, duration, edited,
-    last_synced} for one playlist file."""
+    last_synced} for one playlist file. Cached by (name, mtime_ns, size);
+    reads only the header + counts lines instead of full read_entries()
+    with per-entry os.path.exists probes."""
     path = os.path.join(pl_dir, name)
-    if not os.path.isfile(path):
+    try:
+        st = os.stat(path)
+    except OSError:
         return None
-    entries, source, edited = read_entries(path)
-    detached = _read_detached(path)
+    cache_key = (name, st.st_mtime_ns, st.st_size)
+    cached = _PL_META_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    source, edited, detached, count, duration = _playlist_header_stats(path)
 
     kind = "local"
     source_id = None
@@ -164,12 +183,9 @@ def _playlist_meta(pl_dir, name):
             kind = "synced"
             source_id = source
 
-    count = len(entries)
-    duration = round(sum(float(e.get("length") or 0) for e in entries), 1)
     cover = _playlist_cover_url(pl_dir, name)
-    st = os.stat(path)
 
-    return {
+    meta = {
         "name": name,
         "path": path,
         "kind": kind,
@@ -180,6 +196,183 @@ def _playlist_meta(pl_dir, name):
         "edited": edited,
         "last_synced": st.st_mtime,
     }
+    _PL_META_CACHE[cache_key] = meta
+    return meta
+
+
+def _playlist_header_stats(path):
+    """Cheap single-pass scan: source, edited, detached, entry count, duration.
+
+    No per-entry os.path.exists; #EXTINF lengths are summed as entries are
+    seen.  Returns (source, edited, detached, count, duration).
+    """
+    source = ""
+    edited = False
+    detached = None
+    count = 0
+    duration = 0.0
+    pending_length = 0
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.rstrip("\n").rstrip("\r")
+                if not line.strip():
+                    continue
+                if line.startswith("#TAPEDECK-SOURCE:"):
+                    source = line[len("#TAPEDECK-SOURCE:"):].strip()
+                    continue
+                if line == "#TAPEDECK-EDITED:1":
+                    edited = True
+                    continue
+                if line.startswith("#TAPEDECK-DETACHED:"):
+                    detached = line[len("#TAPEDECK-DETACHED:"):].strip()
+                    continue
+                if line.startswith("#EXTINF:"):
+                    rest = line[len("#EXTINF:"):]
+                    comma = rest.find(",")
+                    if comma >= 0:
+                        try:
+                            pending_length = int(rest[:comma].strip() or 0)
+                        except ValueError:
+                            pending_length = 0
+                    else:
+                        pending_length = int(rest.strip() or 0)
+                    continue
+                if line.startswith("#"):
+                    pending_length = 0
+                    continue
+                # path line = one entry
+                count += 1
+                duration += pending_length
+                pending_length = 0
+    except OSError:
+        pass
+    return source, edited, detached, count, round(duration, 1)
+
+
+def invalidate_playlist_meta():
+    """drop the playlist meta cache so the next list_playlists re-stats."""
+    _PL_META_CACHE.clear()
+
+
+# ---------------------------------------------------------------- exclusion (I1-I3)
+
+def _build_excluded_set():
+    """Read playlists.csv and return the set of excluded playlist identities.
+
+    Each identity is a dict {"service": ..., "id": ..., "name": ...} for a
+    playlist row that matches an exclude token. Used by list_playlists to
+    stamp sync_excluded on each .m3u8 (I2).
+    """
+    exclude_names = load_exclude_names()
+    if not exclude_names:
+        return set()
+    exclude_tokens = build_exclude_tokens(exclude_names)
+    exports = exports_dir()
+    svc_dir = _spotify_exports_dir(exports)
+    playlists_csv = os.path.join(svc_dir, "playlists.csv")
+    if not os.path.isfile(playlists_csv):
+        return set()
+    excluded = set()
+    try:
+        with open(playlists_csv, "r", encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                if is_playlist_excluded(row, exclude_tokens, match_url=True):
+                    excluded.add(
+                        (row.get("service", "spotify"), row.get("id", ""), row.get("name", ""))
+                    )
+    except OSError:
+        pass
+    return excluded
+
+
+def _compute_sync_excluded(meta, name, excluded):
+    """Return a sync_excluded dict for a playlist .m3u8.
+
+    - header source id in the excluded set -> {"sync_excluded": True, "reason": "id", "token": <token>}
+    - safe_name(excluded_name) == file stem -> {"sync_excluded": True, "reason": "name", "token": <token>}
+    - otherwise {"sync_excluded": False}
+    """
+    result = {"sync_excluded": False}
+    source_id = meta.get("source_id") or ""
+    stem = name.removesuffix(".m3u8").removesuffix(".m3u")
+
+    if source_id:
+        # source_id is like "spotify:XXXX" or "soundcloud:XXXX"; bare id is after ":"
+        _, _, bare_id = source_id.partition(":")
+        for svc, pid, pname in excluded:
+            if pid == bare_id:
+                result = {"sync_excluded": True, "reason": "id", "token": pid}
+                break
+
+    if not result["sync_excluded"]:
+        for svc, pid, pname in excluded:
+            if safe_name(pname) == stem:
+                result = {"sync_excluded": True, "reason": "name", "token": pname}
+                break
+
+    return result
+
+
+def _is_source_excluded(source_id, exclude_names):
+    """Return True if a source_id (e.g. "spotify:XXXX") matches an exclude token."""
+    if not source_id or not exclude_names:
+        return False
+    tokens = build_exclude_tokens(exclude_names)
+    _, _, bare_id = source_id.partition(":")
+    for token, as_id, is_id in tokens:
+        if is_id and bare_id == as_id:
+            return True
+    return False
+
+
+def _refresh_or_rebuild(name, rescrape):
+    """Shared body for refresh/rebuild: refuse excluded playlists, then build."""
+    op = "refresh" if rescrape else "rebuild"
+    pl_dir = playlists_path()
+    path = confine(pl_dir, name)
+    if path is None or not os.path.isfile(path):
+        return JSONResponse({"error": "not found"}, status_code=404)
+
+    entries_raw, source, edited = read_entries(path)
+    if not (source.startswith("spotify:") or source.startswith("soundcloud:")):
+        return JSONResponse({"error": "not a synced playlist"}, status_code=400)
+    if _read_detached(path):
+        return JSONResponse({"error": f"detached playlists cannot be {op}d"}, status_code=400)
+
+    service, _, source_id = source.partition(":")
+    if not source_id:
+        return JSONResponse({"error": "invalid source"}, status_code=400)
+
+    # refuse excluded playlists (I3: backend must refuse too)
+    exclude_names = effective_exclude_names()
+    if _is_source_excluded(source_id, exclude_names):
+        return JSONResponse(
+            {"error": f"sync-excluded: {source_id} is in PLAYLISTS_EXCLUDE; refusing to {op}"},
+            status_code=409,
+        )
+
+    _snapshot(name, op_type=op)
+
+    try:
+        result = build_playlists(
+            apply=True,
+            names=[source_id],
+            rescrape=rescrape,
+            exclude_names=exclude_names,
+            playlists_path=playlists_path(),
+            archive_path=crate_root(),
+            exports_dir=exports_dir(),
+            service=service,
+            keep_local=True,
+            verbose=False,
+        )
+    except Exception as exc:
+        return JSONResponse({"error": f"{op} failed: {exc}"}, status_code=500)
+
+    invalidate_index()
+    invalidate_playlist_meta()
+    return {"ok": True, "kind": "synced", "source_id": source, "result": result}
 
 
 def _ensure_index_loaded():
@@ -226,11 +419,13 @@ def list_playlists():
     pl_dir = playlists_path()
     entries = []
     if os.path.isdir(pl_dir):
+        excluded = _build_excluded_set()  # I2: compute exclusion from playlists.csv
         for name in sorted(os.listdir(pl_dir)):
             if not name.lower().endswith((".m3u", ".m3u8")):
                 continue
             meta = _playlist_meta(pl_dir, name)
             if meta is not None:
+                meta.update(_compute_sync_excluded(meta, name, excluded))  # I2
                 entries.append(meta)
     return {"playlists": entries}
 
@@ -274,6 +469,7 @@ def upload_playlist_cover(name: str, file: UploadFile = File(...)):
     with open(cover_path, "wb") as f:
         f.write(content)
 
+    invalidate_playlist_meta()
     return {"ok": True, "cover": f"/api/playlists/{quote(name)}/cover"}
 
 
@@ -323,6 +519,7 @@ def create_playlist(pl: PlaylistCreate):
     # app-owned playlists are always local and always stamped
     write_m3u8(path, pl.entries, source="local")
     invalidate_index()
+    invalidate_playlist_meta()
     return {"ok": True}
 
 
@@ -358,6 +555,7 @@ def rename_playlist(name: str, body: dict):
                 os.rename(cover, dst_cover)
                 break
     invalidate_index()
+    invalidate_playlist_meta()
     return {"ok": True, "name": new_name}
 
 
@@ -390,6 +588,7 @@ def delete_playlist(name: str):
                 os.rename(cover, os.path.join(hdir, f"{ts}_{stem}{ext}"))
                 break
     invalidate_index()
+    invalidate_playlist_meta()
     return {"ok": True, "history": hist_name}
 
 
@@ -417,6 +616,7 @@ def undo_playlist(name: str):
                         pass
                     break
     invalidate_index()
+    invalidate_playlist_meta()
     return {"ok": True, "name": snap["name"]}
 
 
@@ -466,6 +666,14 @@ def get_playlist_full(name: str, if_match: str | None = Header(default=None, ali
         else:
             ghosts.append(entry)
 
+    # B4: attach playlist membership to each entry/ghost in one pass,
+    # so the UI doesn't need a separate POST /api/tracks/playlists call.
+    membership_index = _membership_build()
+    for entry in entries + ghosts:
+        p = entry.get("path")
+        if p:
+            entry["playlists"] = membership_index.get(path_key(p), [])
+
     return {
         "name": name,
         "kind": kind,
@@ -491,6 +699,7 @@ def update_playlist_tracks(name: str, entries: list = Body(...)):
     source = read_source(path)
     write_m3u8(path, entries, source=source)
     invalidate_index()
+    invalidate_playlist_meta()
     return {"ok": True}
 
 
@@ -640,6 +849,7 @@ def playlist_ops(name: str, body: OpsRequest):
 
     write_m3u8(path, write_entries, source=new_source, edited=new_edited)
     invalidate_index()
+    invalidate_playlist_meta()
 
     return {"etag": _etag(path), "ops": applied}
 
@@ -753,6 +963,7 @@ def relink_playlist(name: str):
             )
         write_m3u8(path, write_entries, source=source, edited=edited)
         invalidate_index()
+    invalidate_playlist_meta()
 
     return {
         "relocated": relocated,
@@ -812,6 +1023,7 @@ def detach_playlist(name: str):
             inserted = True
     _restore_text(path, "\n".join(out))
     invalidate_index()
+    invalidate_playlist_meta()
     return {"ok": True, "kind": "detached", "source_id": source}
 
 
@@ -927,6 +1139,7 @@ def reattach_playlist(name: str, body: dict = Body(...)):
 
     write_m3u8(path, final_entries, source=detached, edited=False)
     invalidate_index()
+    invalidate_playlist_meta()
 
     return {
         "ok": True,
@@ -973,81 +1186,16 @@ def _spotify_exports_dir(exports_dir_value):
 @router.post("/api/playlists/{name}/refresh")
 def refresh_playlist(name: str):
     """Rescrape a single synced playlist from the network and rebuild its
-    .m3u8.  Synced only."""
-    pl_dir = playlists_path()
-    path = confine(pl_dir, name)
-    if path is None or not os.path.isfile(path):
-        return JSONResponse({"error": "not found"}, status_code=404)
-
-    entries_raw, source, edited = read_entries(path)
-    if not (source.startswith("spotify:") or source.startswith("soundcloud:")):
-        return JSONResponse({"error": "not a synced playlist"}, status_code=400)
-    if _read_detached(path):
-        return JSONResponse({"error": "detached playlists cannot be refreshed"}, status_code=400)
-
-    service, _, source_id = source.partition(":")
-    if not source_id:
-        return JSONResponse({"error": "invalid source"}, status_code=400)
-
-    _snapshot(name, op_type="refresh")
-
-    try:
-        result = build_playlists(
-            apply=True,
-            names=[source_id],
-            rescrape=True,
-            playlists_path=playlists_path(),
-            archive_path=crate_root(),
-            exports_dir=exports_dir(),
-            service=service,
-            keep_local=True,
-            verbose=False,
-        )
-    except Exception as exc:
-        return JSONResponse({"error": f"refresh failed: {exc}"}, status_code=500)
-
-    invalidate_index()
-    return {"ok": True, "kind": "synced", "source_id": source, "result": result}
+    .m3u8.  Synced only. Refused with 409 if the playlist is PLAYLISTS_EXCLUDEd."""
+    return _refresh_or_rebuild(name, rescrape=True)
 
 
 @router.post("/api/playlists/{name}/rebuild")
 def rebuild_playlist(name: str):
     """Rebuild a synced playlist from cached CSVs (offline, no network).
-    Useful after linking a ghost.  Synced only."""
-    pl_dir = playlists_path()
-    path = confine(pl_dir, name)
-    if path is None or not os.path.isfile(path):
-        return JSONResponse({"error": "not found"}, status_code=404)
-
-    entries_raw, source, edited = read_entries(path)
-    if not (source.startswith("spotify:") or source.startswith("soundcloud:")):
-        return JSONResponse({"error": "not a synced playlist"}, status_code=400)
-    if _read_detached(path):
-        return JSONResponse({"error": "detached playlists cannot be rebuilt"}, status_code=400)
-
-    service, _, source_id = source.partition(":")
-    if not source_id:
-        return JSONResponse({"error": "invalid source"}, status_code=400)
-
-    _snapshot(name, op_type="rebuild")
-
-    try:
-        result = build_playlists(
-            apply=True,
-            names=[source_id],
-            rescrape=False,
-            playlists_path=playlists_path(),
-            archive_path=crate_root(),
-            exports_dir=exports_dir(),
-            service=service,
-            keep_local=True,
-            verbose=False,
-        )
-    except Exception as exc:
-        return JSONResponse({"error": f"rebuild failed: {exc}"}, status_code=500)
-
-    invalidate_index()
-    return {"ok": True, "kind": "synced", "source_id": source, "result": result}
+    Useful after linking a ghost.  Synced only. Refused with 409 if the
+    playlist is PLAYLISTS_EXCLUDEd."""
+    return _refresh_or_rebuild(name, rescrape=False)
 
 
 # ---------------------------------------------------------------- sync preview

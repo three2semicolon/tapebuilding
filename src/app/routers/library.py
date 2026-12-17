@@ -95,6 +95,10 @@ def library(q: str = "", artist: str = "", album: str = "",
         membership=membership,
     )
     result["rows"] = _add_url(result.get("rows", []))
+    # attach each track's playlist membership so the UI can skip the
+    # separate POST /api/tracks/playlists call (B4)
+    for row in result["rows"]:
+        row["playlists"] = membership.get(path_key(row.get("path", "")), [])
     result["archive_path"] = archive_path()
     result["scanning"] = scanning
     return result

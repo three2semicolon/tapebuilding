@@ -56,6 +56,32 @@ def is_playlist_excluded(playlist, exclude_tokens, match_url=False):
     return False
 
 
+def load_exclude_names():
+    """Read ``PLAYLISTS_EXCLUDE`` from lib.config: split on commas, trim,
+    drop empties. Same result the CLI uses, so app and CLI can't disagree."""
+    from lib import config
+    return list(config.PLAYLISTS_EXCLUDE)
+
+
+def effective_exclude_names(explicit=None):
+    """Combine explicit exclude names with the ``PLAYLISTS_EXCLUDE`` env default.
+
+    Returns a de-duplicated list preserving order: explicit first, then env.
+    Used by build_playlists, run_sync and the app so all three read the same
+    combined list and can't diverge.
+    """
+    env_names = load_exclude_names()
+    if explicit is None:
+        return env_names
+    seen = set()
+    result = []
+    for name in list(explicit) + env_names:
+        if name not in seen:
+            seen.add(name)
+            result.append(name)
+    return result
+
+
 def _matching_exclude_token(meta, exclude_tokens, match_url=False):
     """Return the exclude token that matches a playlist dict, or None.
 

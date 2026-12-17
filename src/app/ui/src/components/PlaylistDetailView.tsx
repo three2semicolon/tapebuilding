@@ -61,15 +61,15 @@ export function PlaylistDetailView({
     (p) => p.name
   )
 
-  // membership: which playlists each track appears in
-  const entryPaths = detail?.entries.map((e) => e.path!).filter(Boolean) ?? []
-  const { data: membershipData } = useQuery({
-    queryKey: ['track-membership', name],
-    queryFn: () =>
-      api.tracksPlaylists(entryPaths) as Promise<{ playlists: Record<string, string[]> }>,
-    enabled: entryPaths.length > 0,
-  })
-  const membership: Record<string, string[]> = membershipData?.playlists ?? {}
+  // membership: which playlists each track appears in, from the detail
+  // response (B4) — no separate POST /api/tracks/playlists call needed.
+  const membership: Record<string, string[]> = {}
+  for (const e of (detail?.entries ?? [])) {
+    if (e.path && e.playlists) membership[e.path] = e.playlists
+  }
+  for (const g of (detail?.ghosts ?? [])) {
+    if (g.path && g.playlists) membership[g.path] = g.playlists
+  }
 
   const playlist: PlaylistDetail | undefined = detail
 

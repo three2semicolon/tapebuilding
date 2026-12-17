@@ -176,7 +176,7 @@ export const api = {
 
   // ------------------------------------------------- config / health
 
-  config: () => request('/api/config') as Promise<{ title: string }>,
+  config: () => request('/api/config') as Promise<Config>,
 
   health: () => request('/api/health') as Promise<{
     ok: boolean; crate: string; playlists: string | null; problems: string[];
@@ -211,6 +211,20 @@ export interface Playlist {
   duration: number
   edited: boolean
   last_synced: number
+  sync_excluded?: boolean
+  sync_exclude_reason?: 'id' | 'name'
+  sync_exclude_token?: string
+}
+
+export interface SyncExcludeConfig {
+  tokens: string[]
+  unmatched_tokens: string[]
+  source: string
+}
+
+export interface Config {
+  title: string
+  sync_exclude?: SyncExcludeConfig
 }
 
 export interface PlaylistEntry {
@@ -228,6 +242,7 @@ export interface PlaylistEntry {
   track?: number
   disc?: number
   year?: number
+  playlists?: string[]
 }
 
 export interface PlaylistDetail {

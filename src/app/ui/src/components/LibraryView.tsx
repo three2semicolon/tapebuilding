@@ -3,7 +3,7 @@
  * and virtualized track table.
  */
 
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type LibraryParams, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
@@ -36,6 +36,18 @@ export function LibraryView({
   const [playlistFilter, setPlaylistFilter] = useState('')
   const [advanced, setAdvanced] = useState(false)
 
+  // Committed (debounced) values that drive the query key. Input state updates
+  // immediately so typing never remounts the input; the committed copy is what
+  // the library query watches.
+  const [committedQuery, setCommittedQuery] = useState('')
+  const [committedArtist, setCommittedArtist] = useState(
+    initialFilter?.artist ?? ''
+  )
+  const [committedAlbum, setCommittedAlbum] = useState(
+    initialFilter?.album ?? ''
+  )
+  const [committedPlaylist, setCommittedPlaylist] = useState('')
+
   // Right-click context menu state
   const [contextMenu, setContextMenu] = useState<{
     x: number
@@ -61,46 +73,60 @@ export function LibraryView({
     }
   }, [])
 
-  const handleSearch = useCallback(() => {
-    setParams((p) => ({ ...p, offset: 0 }))
-  }, [])
-
-  const debouncedSearch = useCallback(() => {
-    clearDebounce()
-    debounceRef.current = setTimeout(handleSearch, 300)
-  }, [clearDebounce, handleSearch])
+  // Debounced commit of input states -> query key. Typing resets the timer;
+  // after 250 ms of silence the committed values update and the library query
+  // fires with the new filters. Enter key commits immediately.
+  useEffect(() => {
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current)
+    }
+    debounceRef.current = setTimeout(() => {
+      setCommittedQuery(query)
+      setCommittedArtist(artistFilter)
+      setCommittedAlbum(albumFilter)
+      setCommittedPlaylist(playlistFilter)
+      setParams((p) => ({ ...p, offset: 0 }))
+    }, 250)
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+    }
+  }, [query, artistFilter, albumFilter, playlistFilter])
 
   // Focus query input on mount and when advanced search opens
   useEffect(() => {
     queryInputRef.current?.focus()
   }, [advanced])
 
-  // Cleanup debounce timer on unmount
-  useEffect(() => {
-    return () => clearDebounce()
-  }, [clearDebounce])
+  const handleSearch = useCallback(() => {
+    setCommittedQuery(query)
+    setCommittedArtist(artistFilter)
+    setCommittedAlbum(albumFilter)
+    setCommittedPlaylist(playlistFilter)
+    setParams((p) => ({ ...p, offset: 0 }))
+  }, [query, artistFilter, albumFilter, playlistFilter])
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [
       'library',
       params,
-      query,
-      artistFilter,
-      albumFilter,
-      playlistFilter,
+      committedQuery,
+      committedArtist,
+      committedAlbum,
+      committedPlaylist,
     ],
     queryFn: () =>
       api.getLibrary({
-        q: query || undefined,
-        artist: artistFilter || undefined,
-        album: albumFilter || undefined,
-        playlist: playlistFilter || undefined,
+        q: committedQuery || undefined,
+        artist: committedArtist || undefined,
+        album: committedAlbum || undefined,
+        playlist: committedPlaylist || undefined,
         minPlaylists: 1,
         sort: params.sort,
         dir: params.dir,
         offset: params.offset,
         limit: params.limit,
       }),
+    placeholderData: data,
   })
 
   const tracks: LibraryRow[] = data?.rows ?? []
@@ -124,19 +150,14 @@ export function LibraryView({
   const setClipboard = useSelectionStore((s) => s.setClipboard)
 
   // --- membership (which playlists each track appears in) ------------------
-  const entryPaths = useMemo(
-    () => tracks.map((t) => t.path).filter(Boolean),
-    [tracks]
-  )
-  const { data: membershipData } = useQuery({
-    queryKey: ['track-membership', 'library', JSON.stringify(entryPaths.sort())],
-    queryFn: () =>
-      api.tracksPlaylists(entryPaths) as Promise<{
-        playlists: Record<string, string[]>
-      }>,
-    enabled: entryPaths.length > 0,
-  })
-  const membership: Record<string, string[]> = membershipData?.playlists ?? {}
+  // Built from the `playlists` field the library API now attaches to each
+  // row (B4), avoiding the separate POST /api/tracks/playlists call.
+  const membership: Record<string, string[]> = {}
+  for (const t of tracks) {
+    if (t.path && t.playlists) {
+      membership[t.path] = t.playlists
+    }
+  }
 
   const handleSelectAll = () => {
     const paths = tracks.filter((t) => t.path).map((t) => t.path)
@@ -276,7 +297,7 @@ export function LibraryView({
         <div className="form-grid">
           {/* Default: single query box */}
           <div className="form-row">
-            <label>query</label>
+            label>query</label>
             <input
               id="q"
               ref={queryInputRef}
@@ -284,7 +305,6 @@ export function LibraryView({
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
-                debouncedSearch()
               }}
               onKeyPress={(e) => {
                 if (e.key === 'Enter') {
@@ -305,7 +325,6 @@ export function LibraryView({
                   value={artistFilter}
                   onChange={(e) => {
                     setArtistFilter(e.target.value)
-                    debouncedSearch()
                   }}
                   onKeyPress={(e) => {
                     if (e.key === 'Enter') {
@@ -323,7 +342,6 @@ export function LibraryView({
                   value={albumFilter}
                   onChange={(e) => {
                     setAlbumFilter(e.target.value)
-                    debouncedSearch()
                   }}
                   onKeyPress={(e) => {
                     if (e.key === 'Enter') {
@@ -340,7 +358,6 @@ export function LibraryView({
                   value={playlistFilter}
                   onChange={(e) => {
                     setPlaylistFilter(e.target.value)
-                    debouncedSearch()
                   }}
                 >
                   <option value="">all</option>

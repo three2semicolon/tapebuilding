@@ -38,7 +38,11 @@ import sys
 
 from lib.spotify_auth import authenticate_user
 from lib import config
-from lib.exclusion import extract_playlist_id_from_url, apply_exclude_filter
+from lib.exclusion import (
+    extract_playlist_id_from_url,
+    apply_exclude_filter,
+    effective_exclude_names,
+)
 from download.spotify.spotify_api import get_playlist_tracks
 from download.spotify.spotify_export import export_all_data
 
@@ -406,6 +410,10 @@ def build_playlists(
 
     Returns a summary dict: {'written', 'skipped', 'unmatched', 'playlists': [...]}
     """
+    # apply the PLAYLISTS_EXCLUDE env default so CLI, run_sync and the app all
+    # read the same combined list (I1a)
+    exclude_names = effective_exclude_names(exclude_names)
+
     playlists_path_resolved, exports_dir_resolved = _handle_basic_setup(names, playlists_path, exports_dir)
 
     # SoundCloud doesn't use the Spotify API - skip auth, but still rescrape
