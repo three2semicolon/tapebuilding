@@ -12,6 +12,7 @@ dicts directly - no audio fixture needed, and it keeps the majority-vote
 math easy to follow.
 """
 import os
+from pathlib import Path
 
 from lib.tags import (
     sanitize,
@@ -249,6 +250,39 @@ class TestSafeMove:
         src.write_text("content")
         safe_move(str(src), str(src))
         assert src.read_text() == "content"
+
+    def test_rechecks_collision_after_max_path_truncation(self, tmp_path):
+        """P-9: after MAX_PATH truncation, if the truncated path collides
+        with an existing file, use a (N) suffix instead of overwriting."""
+        # Build a destination path over 260 chars: moderate dir depth + long filename
+        deep = tmp_path
+        for _ in range(3):
+            deep = deep / ("x" * 30)
+        deep.mkdir(parents=True)
+        long_name = "a" * 120 + ".txt"
+        dst = str(deep / long_name)
+        if len(dst) < 260:
+            pytest.skip("path not long enough for MAX_PATH test on this system")
+
+        src = tmp_path / "src.txt"
+        src.write_text("hello")
+
+        # Pre-create a file at the path truncation would produce
+        dirname = os.path.dirname(dst)
+        basename = os.path.basename(dst)
+        name, ext = os.path.splitext(basename)
+        max_basename_len = 255 - len(dirname) - 1
+        max_name_len = max_basename_len - len(ext) - 1
+        truncated_name = name[:max_name_len]
+        truncated_dst = os.path.join(dirname, f"{truncated_name}{ext}")
+        Path(truncated_dst).write_text("existing")
+
+        safe_move(str(src), dst)
+
+        # Truncated path untouched; src moved to collision-suffixed path
+        assert Path(truncated_dst).read_text() == "existing"
+        base, ext2 = os.path.splitext(truncated_dst)
+        assert Path(f"{base} (2){ext2}").read_text() == "hello"
 
 
 class TestWriteTagNFC:

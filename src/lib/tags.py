@@ -324,6 +324,34 @@ def canonical_album(files):
     return sorted(c.items(), key=lambda x: (-x[1], x[0]))[0][0]
 
 
+# Cache: directory -> bool (True = case-sensitive filesystem).
+# Populated once per directory by _probe_case_sensitive so we never
+# probe more than once per directory (P-10).
+_case_sensitive_cache: dict[str, bool] = {}
+
+
+def _probe_case_sensitive(directory: str) -> bool:
+    """Probe once per directory whether the filesystem is case-sensitive.
+
+    Creates a temp file, checks if its swapcase name also exists
+    (true on case-insensitive filesystems), then deletes the temp file.
+    Result is cached per directory.
+    """
+    if directory in _case_sensitive_cache:
+        return _case_sensitive_cache[directory]
+    probe = os.path.join(directory, ".case_probe_tapebuilding")
+    try:
+        fd = os.open(probe, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o644)
+        os.close(fd)
+        # On case-insensitive FS, swapcase() refers to the same file
+        is_cs = not os.path.exists(probe.swapcase())
+        os.unlink(probe)
+    except OSError:
+        is_cs = True  # assume case-sensitive if probe fails
+    _case_sensitive_cache[directory] = is_cs
+    return is_cs
+
+
 def same_path(path1, path2):
     """compare two paths for equality, respecting filesystem case sensitivity.
     on case-sensitive filesystems (Unix): exact match required.
@@ -332,45 +360,17 @@ def same_path(path1, path2):
     if not path1 or not path2:
         return bool(path1) == bool(path2)
     try:
-        # Try to get the real path to normalize symlinks, etc.
         real1 = os.path.realpath(path1)
         real2 = os.path.realpath(path2)
-        # On Windows, os.path.realpath preserves case but comparison is case-insensitive
-        # We need to check the filesystem's case sensitivity
         if sys.platform.startswith('win'):
-            # Windows: case-insensitive
             return os.path.normcase(real1) == os.path.normcase(real2)
         else:
-            # Unix-like: check if filesystem is case-sensitive by testing
-            # For simplicity, we'll assume most modern Unix filesystems are case-sensitive
-            # but macOS default is case-insensitive. Let's be safe and check
-            try:
-                # Create a temporary file to test case sensitivity
-                import tempfile
-                with tempfile.NamedTemporaryFile() as tmp:
-                    lower_path = tmp.name.lower()
-                    upper_path = tmp.name.upper()
-                    # If we can create both, filesystem is case-insensitive
-                    try:
-                        with open(lower_path, 'w') as f:
-                            f.write('test')
-                        with open(upper_path, 'w') as f:
-                            f.write('test')
-                        # If both succeeded, case-insensitive
-                        os.unlink(lower_path)
-                        os.unlink(upper_path)
-                        return os.path.normcase(real1) == os.path.normcase(real2)
-                    except FileExistsError:
-                        # Case-sensitive filesystem
-                        return real1 == real2
-                    except (OSError, IOError):
-                        # Fallback to normcase
-                        return os.path.normcase(real1) == os.path.normcase(real2)
-            except (OSError, IOError):
-                # Ultimate fallback
+            directory = os.path.dirname(real1) or '.'
+            if _probe_case_sensitive(directory):
+                return real1 == real2
+            else:
                 return os.path.normcase(real1) == os.path.normcase(real2)
     except (OSError, IOError):
-        # Fallback to simple comparison
         return path1 == path2
 
 
@@ -447,6 +447,15 @@ def safe_move(src, dst):
                 truncated_name = name[:max_name_len]
                 basename = f"{truncated_name}{ext}"
                 dst = os.path.join(dirname, basename)
+
+    # Re-check for collisions after truncation (P-9): truncation can produce a
+    # path that already exists, which shutil.move would then silently overwrite.
+    if os.path.exists(dst):
+        base, ext = os.path.splitext(dst)
+        i = 2
+        while os.path.exists(f"{base} ({i}){ext}"):
+            i += 1
+        dst = f"{base} ({i}){ext}"
 
     shutil.move(src, dst)
     return dst

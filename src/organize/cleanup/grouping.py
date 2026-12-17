@@ -27,6 +27,7 @@ into split_group().
 
 import collections
 import os
+import re
 import unicodedata
 from dataclasses import dataclass, field
 from typing import List, Tuple
@@ -202,6 +203,91 @@ def group_files(files):
     return groups
 
 
+def fit_destination(dst, limit=240):
+    """Cap a destination path at ~limit characters by shortening the file
+    stem first, then the parent folder; keep the extension and any
+    ` (N)` collision suffix.
+
+    Returns the (possibly shortened) destination path."""
+    if len(dst) <= limit:
+        return dst
+    head, tail = os.path.split(dst)
+    if not tail:
+        return dst
+    name, ext = os.path.splitext(tail)
+    # Preserve any ` (N)` collision suffix
+    collision = ''
+    m = re.search(r'\s+\(\d+\)$', name)
+    if m:
+        collision = m.group(0)
+        name = name[:m.start()]
+    # Shorten the stem first
+    max_stem = limit - len(head) - 1 - len(ext) - len(collision)
+    if max_stem < 1:
+        max_stem = 1
+    if len(name) > max_stem:
+        name = name[:max_stem]
+    new_dst = os.path.join(head, name + collision + ext)
+    if len(new_dst) <= limit:
+        return new_dst
+    # Still too long: shorten the parent folder
+    grandparent, folder = os.path.split(head)
+    new_name = name + collision + ext
+    target_folder = limit - len(grandparent) - 1 - 1 - len(new_name)
+    if target_folder < 1:
+        target_folder = 1
+    new_folder = folder[:target_folder]
+    return os.path.join(grandparent, new_folder, new_name)
+
+
+def _fit_all_destinations(album_moves, singleton_moves, dup_moves, crate,
+                          limit=240):
+    """Cap every destination path at ~limit characters. Album folders are
+    shortened consistently so all files in the same album share the same
+    shortened folder name. Called by build_plan() before the uniqueness
+    assertion (P-11)."""
+    # Phase 1: compute consistent shortened album folders based on original
+    # folder names + current file-name lengths.
+    folder_groups = collections.OrderedDict()
+    for src, dst, aa in album_moves:
+        folder = os.path.basename(os.path.dirname(dst))
+        folder_groups.setdefault(folder, []).append((src, dst, aa))
+
+    shortened_folders = {}
+    for folder, moves in folder_groups.items():
+        max_name_len = max(len(os.path.basename(dst)) for _, dst, _ in moves)
+        parent = os.path.dirname(os.path.dirname(moves[0][1]))
+        target_folder_len = limit - len(parent) - 2 - max_name_len
+        if target_folder_len < 1:
+            target_folder_len = 1
+        if len(folder) > target_folder_len:
+            shortened_folders[folder] = folder[:target_folder_len]
+
+    # Phase 2: apply shortened folders, then fit each destination's stem.
+    album_moves = [
+        (src,
+         fit_destination(
+             os.path.join(
+                 os.path.dirname(os.path.dirname(dst)),
+                 shortened_folders.get(
+                     os.path.basename(os.path.dirname(dst)),
+                     os.path.basename(os.path.dirname(dst)),
+                 ),
+                 os.path.basename(dst),
+             ),
+             limit,
+         ),
+         aa)
+        for src, dst, aa in album_moves
+    ]
+    singleton_moves = [(src, fit_destination(dst, limit))
+                       for src, dst in singleton_moves]
+    dup_moves = [(src, fit_destination(dst, limit))
+                 for src, dst in dup_moves]
+
+    return album_moves, singleton_moves, dup_moves
+
+
 def build_plan(groups, crate):
     """decide a target path + tag fix for every file. returns Plan."""
 
@@ -244,6 +330,12 @@ def build_plan(groups, crate):
     # De-duplicate quarantine destinations: two same-cased basenames from
     # different components must not collide in duplicates/ (Fix 6).
     dup_moves = _deduplicate_dup_moves(dup_moves)
+
+    # P-11: cap destination paths at ~240 chars (shorten file stem, then
+    # album folder consistently per album). Runs before the uniqueness
+    # assertion so any introduced collisions surface there.
+    album_moves, singleton_moves, dup_moves = _fit_all_destinations(
+        album_moves, singleton_moves, dup_moves, crate)
 
     # Planner assertions: no two moves share a destination, and no source has
     # conflicting tag writes.
