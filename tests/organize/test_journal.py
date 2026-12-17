@@ -37,9 +37,9 @@ def _mk(tmp_path, rel, text='x'):
     return str(p)
 
 
-def _journal(tmp_path, tags=None):
+def _journal(tmp_path, tags=None, move_fn=None):
     tags = tags or FakeTags({})
-    return Journal(str(tmp_path), 'test', move_fn=_plain_move,
+    return Journal(str(tmp_path), 'test', move_fn=move_fn or _plain_move,
                    read_fn=tags.read, write_fn=tags.write), tags
 
 
@@ -165,3 +165,76 @@ def test_torn_last_line_is_ignored(tmp_path):
         f.write(json.dumps({'t': 'run', 'run': 'R1', 'label': 'x', 'ts': 't'}) + '\n')
         f.write('{"t": "move", "run": "R1", "op"')   # killed mid-write
     assert [r['run'] for r in list_runs(str(tmp_path))] == ['R1']
+
+
+class TestMoveRetry:
+    """P-12: Journal.move retries transient WinError 32/5, then absorbs."""
+
+    def test_move_retries_winerror_32_then_succeeds(self, tmp_path):
+        calls = {"n": 0}
+        def flaky(src, dst):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                e = OSError("file in use")
+                e.winerror = 32
+                raise e
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.move(src, dst)
+            return dst
+        src = _mk(tmp_path, 'a/one.mp3')
+        dst = str(tmp_path / 'b' / 'one.mp3')
+        j, _ = _journal(tmp_path, move_fn=flaky)
+        with j:
+            result = j.move(src, dst)
+        assert result == dst
+        assert calls["n"] == 3
+        recs = [r for r in _lines(tmp_path) if r['t'] == 'move']
+        assert [r['st'] for r in recs] == ['planned', 'done']
+
+    def test_move_retries_winerror_5_then_succeeds(self, tmp_path):
+        calls = {"n": 0}
+        def flaky(src, dst):
+            calls["n"] += 1
+            if calls["n"] < 2:
+                e = OSError("access denied")
+                e.winerror = 5
+                raise e
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.move(src, dst)
+            return dst
+        src = _mk(tmp_path, 'a/one.mp3')
+        dst = str(tmp_path / 'b' / 'one.mp3')
+        j, _ = _journal(tmp_path, move_fn=flaky)
+        with j:
+            result = j.move(src, dst)
+        assert result == dst
+        assert calls["n"] == 2
+
+    def test_move_returns_none_after_winerror_32_exhausted(self, tmp_path):
+        def always_fail(src, dst):
+            e = OSError("file in use")
+            e.winerror = 32
+            raise e
+        j = Journal(str(tmp_path), 'test', move_fn=always_fail)
+        with j:
+            result = j.move('nope', 'nada')
+        assert result is None
+        st = [r['st'] for r in _lines(tmp_path) if r['t'] == 'move']
+        assert st == ['planned', 'failed']
+        assert _lines(tmp_path)[-1] == {'t': 'end', 'run': j.run_id, 'ok': True}
+
+    def test_non_transient_error_still_re_raises(self, tmp_path):
+        def boom(src, dst):
+            e = OSError("disk on fire")
+            e.winerror = 2  # file not found - not transient
+            raise e
+        j = Journal(str(tmp_path), 'test', move_fn=boom)
+        try:
+            with j:
+                j.move('nope', 'nada')
+        except OSError:
+            pass
+        else:
+            raise AssertionError('should re-raise non-transient errors')
+        st = [r['st'] for r in _lines(tmp_path) if r['t'] == 'move']
+        assert st == ['planned', 'failed']

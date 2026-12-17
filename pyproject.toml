@@ -26,7 +26,7 @@ dependencies = [
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-packages = ["lib", "lib.catalog", "download", "organize", "playlists", "tapedeck", "core", "app"]
+packages = ["lib", "lib.catalog", "download", "download.spotify", "download.soundcloud", "download.other", "organize", "organize.preimport", "organize.cleanup", "playlists", "tapedeck", "core", "app", "app.routers", "app.services"]
 
 [dependency-groups]
 dev = [

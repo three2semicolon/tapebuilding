@@ -452,11 +452,14 @@ def run_cleanup(crate=None, apply=False, no_tag_write=False,
 
     _handle_dry_run(apply, no_tag_write, tag_writes, album_tag_writes)
 
-    _apply_phase(crate, apply, no_tag_write, tag_writes, album_tag_writes,
-                 album_moves, singleton_moves, dup_moves, groups)
+    result = _apply_phase(crate, apply, no_tag_write, tag_writes, album_tag_writes,
+                          album_moves, singleton_moves, dup_moves, groups)
 
-    _final_reporting(crate, apply, no_tag_write, tag_writes, album_tag_writes,
-                     album_moves, singleton_moves, groups, rebuild_db_flag)
+    result = _final_reporting(crate, apply, no_tag_write, tag_writes, album_tag_writes,
+                              album_moves, singleton_moves, groups, rebuild_db_flag,
+                              result)
+
+    return result
 
 
 def _apply_phase(crate, apply, no_tag_write, tag_writes, album_tag_writes,
@@ -468,27 +471,54 @@ def _apply_phase(crate, apply, no_tag_write, tag_writes, album_tag_writes,
     and spawn fresh `(2)` names. Phase 1 vacates every such destination to a
     temp name first; phase 2 lands the real moves, now collision-free.
     Everything is journaled so the run can be reverted with `organize undo`;
-    dry runs never touch the journal."""
+    dry runs never touch the journal.
+
+    Returns a result dict: {moves_done, moves_failed, tags_written,
+    quarantined}."""
     if not apply:
-        return
+        return {'moves_done': 0, 'moves_failed': 0, 'tags_written': 0,
+                'quarantined': len(dup_moves)}
     moved = {}
     temps = {}  # normpath(original src) -> temp path the file now sits at
     quarantined = {os.path.normpath(s) for s, _ in dup_moves}
+    moves_done = 0
+    moves_failed = 0
     with Journal(crate, 'cleanup') as j:
         _vacate_occupied_destinations(j, album_moves, singleton_moves, dup_moves, temps)
-        _land_moves(j, album_moves, temps, moved,
-                    f"\nmoving {len(album_moves)} files into albums/...")
-        _land_moves(j, singleton_moves, temps, moved,
-                    f"moving {len(singleton_moves)} files into singles/...")
-        _land_moves(j, dup_moves, temps, moved,
-                    f"quarantining {len(dup_moves)} duplicate(s) -> {duplicates_dir(crate)}/...")
+
+        batch_failed = _land_moves(j, album_moves, temps, moved,
+                                   f"\nmoving {len(album_moves)} files into albums/...")
+        moves_failed += batch_failed
+        moves_done += len(album_moves) - batch_failed
+
+        batch_failed = _land_moves(j, singleton_moves, temps, moved,
+                                   f"moving {len(singleton_moves)} files into singles/...")
+        moves_failed += batch_failed
+        moves_done += len(singleton_moves) - batch_failed
+
+        batch_failed = _land_moves(j, dup_moves, temps, moved,
+                                   f"quarantining {len(dup_moves)} duplicate(s) -> {duplicates_dir(crate)}/...")
+        moves_failed += batch_failed
+        moves_done += len(dup_moves) - batch_failed
+
         prune_empty_dirs(crate)
+
+        tags_written = 0
         if not no_tag_write and tag_writes:
-            _apply_tag_writes(j, 'albumartist', tag_writes, quarantined, moved)
+            tags_written = _apply_tag_writes(j, 'albumartist', tag_writes,
+                                             quarantined, moved)
         elif no_tag_write:
             print("(--no-tag-write: albumartist tags left as-is - albums may re-split on a future beets run)")
         if not no_tag_write and album_tag_writes:
-            _apply_tag_writes(j, 'album', album_tag_writes, quarantined, moved)
+            tags_written += _apply_tag_writes(j, 'album', album_tag_writes,
+                                              quarantined, moved)
+
+    return {
+        'moves_done': moves_done,
+        'moves_failed': moves_failed,
+        'tags_written': tags_written,
+        'quarantined': len(dup_moves),
+    }
 
 
 def _vacate_occupied_destinations(j, album_moves, singleton_moves, dup_moves, temps):
@@ -510,33 +540,48 @@ def _vacate_occupied_destinations(j, album_moves, singleton_moves, dup_moves, te
             continue
         osrc, odst = occupant
         temp = j.move(osrc, odst + '.phase1-tmp-' + uuid.uuid4().hex[:6])
-        temps[os.path.normpath(osrc)] = temp
-        vacated.add(dn)
+        if temp is not None:
+            temps[os.path.normpath(osrc)] = temp
+            vacated.add(dn)
 
 
 def _land_moves(j, moves, temps, moved, message):
-    """Phase 2: land one batch of moves whose destinations are now free."""
+    """Phase 2: land one batch of moves whose destinations are now free.
+    Returns the number of failed moves (locked/in-use files)."""
     if not moves:
-        return
+        return 0
     print(message)
+    failed = 0
     for src, dst, *_ in moves:
         actual = temps.get(os.path.normpath(src), src)
-        moved[os.path.normpath(src)] = j.move(actual, dst)
+        final = j.move(actual, dst)
+        if final is not None:
+            moved[os.path.normpath(src)] = final
+        else:
+            failed += 1
+    if failed:
+        print(f"  {failed} file(s) could not be moved (locked/in use).")
+    return failed
 
 
 def _apply_tag_writes(j, field, writes, quarantined, moved):
     """Write one tag field on each non-quarantined file, re-resolving moved
-    paths so the tag lands on the file's new location."""
+    paths so the tag lands on the file's new location. Returns the count of
+    writes marked 'done'."""
     print(f"writing {field} tags on {len(writes)} files...")
+    written = 0
     for src, value in writes:
         if os.path.normpath(src) in quarantined:
             continue
         path = moved.get(os.path.normpath(src), src)
-        j.tag(path, **{field: value})
+        if j.tag(path, **{field: value}) == 'done':
+            written += 1
+    return written
 
 
 def _final_reporting(crate, apply, no_tag_write, tag_writes, album_tag_writes,
-                     album_moves, singleton_moves, groups, rebuild_db_flag):
+                     album_moves, singleton_moves, groups, rebuild_db_flag,
+                     result):
     """Display final reporting and handle database rebuild."""
     print("\ndone.")
     print(f"journal: {journal_path(crate)}  (revert with `uv run organize undo`)")
@@ -547,7 +592,7 @@ def _final_reporting(crate, apply, no_tag_write, tag_writes, album_tag_writes,
     if rebuild_db_flag:
         rebuild_db(crate, config_path())
 
-    return True
+    return result
 
 def _group_and_plan(files, crate):
     """Group files and build the cleanup plan."""

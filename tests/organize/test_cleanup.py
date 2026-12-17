@@ -169,6 +169,23 @@ class TestRunCleanupIdempotent:
         assert "albumartist tags to write : 0" in out
 
 
+class TestRunCleanupResult:
+    def test_returns_result_dict(self, tmp_path, make_tagged_file):
+        make_tagged_file(filename="crate/albums/Nova - Nightfall/01.mp3",
+                          artist="Nova", albumartist="Nova", album="Nightfall",
+                          title="One", track=1)
+        crate = str(tmp_path / "crate")
+        result = run_cleanup(crate=crate, apply=True)
+
+        assert isinstance(result, dict)
+        assert 'moves_done' in result
+        assert 'moves_failed' in result
+        assert 'tags_written' in result
+        assert 'quarantined' in result
+        assert result['moves_done'] >= 0
+        assert result['moves_failed'] == 0
+
+
 class TestPruneEmptyDirs:
     def test_removes_now_empty_album_folders_but_keeps_root(self, tmp_path):
         crate = tmp_path / "crate"

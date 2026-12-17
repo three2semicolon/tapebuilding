@@ -65,6 +65,11 @@ def _default_move(src, dst):
     return safe_move(src, dst)
 
 
+class _TransientMoveError(Exception):
+    """Raised when a move fails with WinError 32/5 (file in use / access
+    denied) after all retries are exhausted."""
+
+
 class Journal:
     """context manager; use one per apply run.
 
@@ -89,7 +94,8 @@ class Journal:
         os.makedirs(self.crate, exist_ok=True)
         self._fh = open(self.path, 'a', encoding='utf-8')
         self._emit({'t': 'run', 'run': self.run_id, 'label': self.label,
-                    'ts': time.strftime('%Y-%m-%dT%H:%M:%S')})
+                    'ts': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                    'crate': self.crate})
         return self
 
     def __exit__(self, exc_type, exc, tb):
@@ -110,17 +116,40 @@ class Journal:
     # -- operations
     def move(self, src, dst):
         """journal + perform a move. returns the final path (safe_move may
-        rename on collision). re-raises on failure after recording it."""
+        rename on collision), or None if the move failed after retries."""
         op = self._next()
         base = {'t': 'move', 'run': self.run_id, 'op': op}
         self._emit({**base, 'st': 'planned', 'src': src, 'dst': dst})
         try:
-            final = self._move(src, dst) or dst
+            final = self._move_with_retry(src, dst) or dst
+        except _TransientMoveError as e:
+            # transient WinError 32/5 after all retries: record 'failed',
+            # return None so the run can continue
+            self._emit({**base, 'st': 'failed', 'src': src, 'dst': dst,
+                        'error': str(e)})
+            return None
         except Exception as e:
-            self._emit({**base, 'st': 'failed', 'src': src, 'dst': dst, 'error': str(e)})
+            # non-transient errors: record 'failed', then re-raise (existing behavior)
+            self._emit({**base, 'st': 'failed', 'src': src, 'dst': dst,
+                        'error': str(e)})
             raise
         self._emit({**base, 'st': 'done', 'src': src, 'dst': final})
         return final
+
+    def _move_with_retry(self, src, dst, retries=3, backoff=0.5):
+        """Move with retry for transient errors (WinError 32/5 = file in use /
+        access denied). Non-transient errors are re-raised immediately."""
+        last_error = None
+        for attempt in range(retries):
+            try:
+                return self._move(src, dst)
+            except OSError as e:
+                last_error = e
+                if getattr(e, 'winerror', None) not in (32, 5):
+                    raise
+                if attempt < retries - 1:
+                    time.sleep(backoff)
+        raise _TransientMoveError(str(last_error))
 
     def tag(self, path, **fields):
         """journal + perform tag write(s), one record per field. returns the

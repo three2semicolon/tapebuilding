@@ -4,12 +4,149 @@ Each runner receives the job dict and can append to ``job["log"]``, set
 ``job["progress"]`` and ``job["result"]``. The runners are intentionally
 thin: the real work lives in the domain packages they import lazily so the
 web app imports light and the CLI is untouched.
+
+After a crate-changing job finishes, ``after_job(job_type)`` refreshes the
+crate index, heals moved manual links, rebuilds the membership cache and
+emits a "library changed" event. After an import it also rebuilds synced
+playlists that had unmatched tracks offline (rescrape=False, merge on).
 """
 import datetime
 import os
 import shutil
 
-from lib.paths import playlists_path, strict_crate_root
+from lib.catalog.indexer import refresh_index
+from lib.catalog.links import check_links
+from lib.paths import exports_dir, playlists_path, strict_crate_root
+from app.services.membership import invalidate_index
+
+# Library-changed notification: callbacks registered here are invoked after
+# any file-moving job completes, so the SPA can invalidate its library /
+# playlists / playlist views.
+_library_changed_listeners: list = []
+
+
+def on_library_changed(callback):
+    """Register a callback to be notified after a file-moving job completes."""
+    _library_changed_listeners.append(callback)
+
+
+def _emit_library_changed():
+    for cb in _library_changed_listeners:
+        try:
+            cb()
+        except Exception:  # never let a listener break the job
+            pass
+
+
+def after_job(job_type):
+    """Post-job upkeep after a crate-changing job completes.
+
+    Always: refresh_index, check_links(fix=True), rebuild membership,
+    emit library-changed event. After import: also rebuild synced
+    playlists that had unmatched tracks offline.
+    """
+    try:
+        crate = strict_crate_root()
+    except ValueError:
+        return  # no crate configured; nothing to upkeep
+
+    exports = exports_dir()
+
+    # 1. Refresh the crate index (incremental - cheap if nothing changed)
+    try:
+        refresh_index(crate, exports)
+    except Exception as exc:  # noqa: BLE001
+        print(f"after_job: refresh_index failed: {exc}")
+
+    # 2. Heal moved manual links
+    try:
+        check_links(library_root=crate, fix=True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"after_job: check_links failed: {exc}")
+
+    # 3. Rebuild membership cache
+    try:
+        invalidate_index()
+    except Exception as exc:  # noqa: BLE001
+        print(f"after_job: invalidate_index failed: {exc}")
+
+    # 4. Emit library-changed event
+    _emit_library_changed()
+
+    # 5. After import: rebuild synced playlists with unmatched tracks offline
+    if job_type == "import":
+        _rebuild_synced_playlists_offline(crate)
+
+
+def _rebuild_synced_playlists_offline(crate):
+    """Rebuild synced playlists that had unmatched tracks, using cached data only."""
+    try:
+        from playlists.build import build_playlists
+        from lib.exclusion import effective_exclude_names, load_exclude_names
+    except Exception as exc:  # noqa: BLE001
+        print(f"after_job: could not import build_playlists: {exc}")
+        return
+
+    try:
+        exports = exports_dir()
+
+        # Find which synced playlists had unmatched tracks.
+        # Unmatched tracks are logged to unmatched.csv per playlist.
+        playlists_with_unmatched = set()
+        unmatched_csv = os.path.join(exports, "spotify", "unmatched.csv")
+        if not os.path.exists(unmatched_csv):
+            unmatched_csv = os.path.join(exports, "unmatched.csv")
+        if os.path.exists(unmatched_csv):
+            import csv
+            with open(unmatched_csv, "r", encoding="utf-8-sig") as f:
+                for row in csv.DictReader(f):
+                    pid = row.get("playlist_id") or row.get("playlist")
+                    if pid:
+                        playlists_with_unmatched.add(pid)
+
+        if not playlists_with_unmatched:
+            return
+
+        # Read playlists.csv to filter to synced playlists only (not local/detached)
+        playlists_csv = os.path.join(exports, "spotify", "playlists.csv")
+        if not os.path.exists(playlists_csv):
+            playlists_csv = os.path.join(exports, "playlists.csv")
+        if not os.path.exists(playlists_csv):
+            return
+
+        import csv
+        with open(playlists_csv, "r", encoding="utf-8-sig") as f:
+            metas = list(csv.DictReader(f))
+
+        synced_ids = []
+        for m in metas:
+            pid = m.get("id")
+            source = m.get("source", "")
+            if pid and pid in playlists_with_unmatched and source in ("spotify", "soundcloud"):
+                synced_ids.append(pid)
+
+        if not synced_ids:
+            return
+
+        # Rebuild each offline (rescrape=False, merge on)
+        exclude_names = effective_exclude_names(load_exclude_names())
+        for pid in synced_ids:
+            try:
+                build_playlists(
+                    apply=True,
+                    names=[pid],
+                    rescrape=False,
+                    keep_local=True,
+                    exclude_names=exclude_names,
+                    respect_env_exclude_for_names=True,
+                    archive_path=crate,
+                    exports_dir=exports,
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(f"after_job: offline rebuild of playlist {pid} failed: {exc}")
+
+    except Exception as exc:  # noqa: BLE001
+        print(f"after_job: offline playlist rebuild failed: {exc}")
 
 
 def _snapshot_playlists(pl_dir):
@@ -76,6 +213,8 @@ def _run_download(job, url, organize=""):
         job["result"] = {"ok": ok}
         if not ok:
             raise RuntimeError("download returned False")
+    else:
+        after_job("download")
 
 
 def _run_sync(job):
@@ -89,6 +228,7 @@ def _run_sync(job):
     job["log"].append("running core sync ...")
     run_sync(verbose=True)
     job["log"].append("sync complete.")
+    after_job("sync")
 
 
 def _run_cleanup(job):
@@ -96,6 +236,7 @@ def _run_cleanup(job):
     job["log"].append("running organize cleanup ...")
     run_cleanup(crate=strict_crate_root(), apply=True, verbose=True)
     job["log"].append("cleanup complete.")
+    after_job("cleanup")
 
 
 def _run_validate(job):
@@ -154,6 +295,7 @@ def _run_import(job):
     if not result.get("ok"):
         raise RuntimeError("import failed")
     job["log"].append("import complete")
+    after_job("import")
 
 
 def _run_organize(job):
@@ -164,3 +306,4 @@ def _run_organize(job):
     job["log"].append("running organize cleanup ...")
     run_cleanup(crate=crate, apply=True, verbose=True)
     job["log"].append("cleanup complete.")
+    after_job("organize")
