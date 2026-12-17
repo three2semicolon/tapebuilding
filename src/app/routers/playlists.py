@@ -315,13 +315,14 @@ def _compute_sync_excluded(meta, name, excluded):
 
 
 def _is_source_excluded(source_id, exclude_names):
-    """Return True if a source_id (e.g. "spotify:XXXX") matches an exclude token."""
+    """Return True if a source_id (bare id, e.g. "XXXX") matches an exclude
+    token by id. The caller already stripped the "spotify:"/"soundcloud:"
+    prefix, so compare directly against each id-mode token's resolved id."""
     if not source_id or not exclude_names:
         return False
     tokens = build_exclude_tokens(exclude_names)
-    _, _, bare_id = source_id.partition(":")
     for token, as_id, is_id in tokens:
-        if is_id and bare_id == as_id:
+        if is_id and source_id == as_id:
             return True
     return False
 
