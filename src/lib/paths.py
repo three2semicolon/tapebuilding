@@ -75,6 +75,30 @@ def crate_root(cli=None):
     return os.path.normpath(os.path.abspath(os.path.expanduser(archive_path(cli))))
 
 
+def strict_crate_root(cli=None):
+    """archive_path() but refuse to guess: raise ValueError if ARCHIVE_PATH is
+    unset or empty, or if the resolved path is not a directory.
+
+    Every mutating job and write route must use this instead of archive_path()
+    so a missing or blank ARCHIVE_PATH never silently targets ~/music/tapebuilding.
+    cli > os.environ['ARCHIVE_PATH']; no default fallback. expanduser is applied
+    to env values, then the result is normalised and checked with isdir().
+    """
+    value = cli if cli is not None else os.getenv('ARCHIVE_PATH')
+    if not value or not value.strip():
+        raise ValueError(
+            "ARCHIVE_PATH is not set - set it to the crate folder in .env or "
+            "the environment (an empty ARCHIVE_PATH= is a config error, "
+            "not a fallback to ~/music/tapebuilding)"
+        )
+    root = os.path.normpath(os.path.abspath(os.path.expanduser(value.strip())))
+    if not os.path.isdir(root):
+        raise ValueError(
+            f"crate root not found: {root} (ARCHIVE_PATH={value!r})"
+        )
+    return root
+
+
 def path_key(p):
     """one canonical comparison key (separators, case on Windows, '..'
     resolved). Use this as the dict key for path->anything lookups so

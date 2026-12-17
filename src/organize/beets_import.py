@@ -92,12 +92,12 @@ def _warn_singles_after_albums(input_dir):
         )
 
 
-def run_album_pass(input_dir, output_dir, dry_run=False, timid=False):
+def run_album_pass(input_dir, output_dir, dry_run=False, timid=False, log=print):
     """pass 1: import as albums. beets groups tracks by album and matches
     against musicbrainz. moves matched files to albums/Artist - Album/."""
-    print(f"\n{'[dry run] ' if dry_run else ''}=== pass 1: album import ===")
-    print(f"  input : {input_dir}")
-    print(f"  output: {output_dir}")
+    log(f"\n{'[dry run] ' if dry_run else ''}=== pass 1: album import ===")
+    log(f"  input : {input_dir}")
+    log(f"  output: {output_dir}")
 
     args = ['import']
     if dry_run:
@@ -112,17 +112,20 @@ def run_album_pass(input_dir, output_dir, dry_run=False, timid=False):
     args.append(input_dir)
     cmd = _beets_cmd(output_dir, args)
 
-    print(f"  running: {' '.join(cmd)}\n")
-    result = subprocess.run(cmd, check=False)
+    log(f"  running: {' '.join(cmd)}")
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if result.stdout:
+        for line in result.stdout.splitlines():
+            log(line)
     return result.returncode == 0
 
 
-def run_singles_pass(input_dir, output_dir, dry_run=False):
+def run_singles_pass(input_dir, output_dir, dry_run=False, log=print):
     """pass 2: import remaining files as singletons (no album grouping).
     moves to singles/Artist - Title."""
-    print(f"\n{'[dry run] ' if dry_run else ''}=== pass 2: singles import ===")
-    print(f"  input : {input_dir}")
-    print(f"  output: {output_dir}")
+    log(f"\n{'[dry run] ' if dry_run else ''}=== pass 2: singles import ===")
+    log(f"  input : {input_dir}")
+    log(f"  output: {output_dir}")
 
     args = ['import', '--singletons']
     if dry_run:
@@ -133,8 +136,11 @@ def run_singles_pass(input_dir, output_dir, dry_run=False):
     args.append(input_dir)
     cmd = _beets_cmd(output_dir, args)
 
-    print(f"  running: {' '.join(cmd)}\n")
-    result = subprocess.run(cmd, check=False)
+    log(f"  running: {' '.join(cmd)}")
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if result.stdout:
+        for line in result.stdout.splitlines():
+            log(line)
     return result.returncode == 0
 
 
@@ -259,7 +265,7 @@ def _should_run_album_pass(only_pass, preimport_ran, staged_folders):
         return preimport_ran and bool(staged_folders)
 
 
-def _run_album_pass_if_needed(target, output_dir, dry_run, timid):
+def _run_album_pass_if_needed(target, output_dir, dry_run, timid, log):
     """Run album pass if target is specified.
 
     Args:
@@ -267,30 +273,32 @@ def _run_album_pass_if_needed(target, output_dir, dry_run, timid):
         output_dir: Output directory path
         dry_run: Whether to run in dry-run mode
         timid: Whether to run in timid mode
+        log: callable receiving each output line
 
     Returns:
         Boolean success status
     """
     if target is None:
-        print("\n=== album pass skipped (nothing staged to import) ===")
+        log("\n=== album pass skipped (nothing staged to import) ===")
         return True  # Skipping counts as success
 
-    return run_album_pass(target, output_dir, dry_run, timid)
+    return run_album_pass(target, output_dir, dry_run, timid, log=log)
 
 
-def _run_singles_pass_if_needed(input_dir, output_dir, dry_run):
+def _run_singles_pass_if_needed(input_dir, output_dir, dry_run, log):
     """Run singles pass if needed (with warning for albums-after-singles case).
 
     Args:
         input_dir: Input directory path
         output_dir: Output directory path
         dry_run: Whether to run in dry-run mode
+        log: callable receiving each output line
 
     Returns:
         Boolean success status
     """
     _warn_singles_after_albums(input_dir)
-    return run_singles_pass(input_dir, output_dir, dry_run)
+    return run_singles_pass(input_dir, output_dir, dry_run, log=log)
 
 
 def _handle_post_import_actions(output_dir, dry_run, merged_folders):
@@ -329,7 +337,7 @@ def _construct_result(success, import_report):
 
 def run_import(input_dir, output_dir=None, dry_run=False, only_pass=None,
                timid=False, no_preimport=False, no_merge_existing=False,
-               verbose=False):
+               verbose=False, log=print):
     """the two-pass import orchestration that used to live in main() - plain
     function so cli.py (and anything else) can call it directly without
     going through argparse. returns a structured result with success status
@@ -363,14 +371,14 @@ def run_import(input_dir, output_dir=None, dry_run=False, only_pass=None,
     success = True
     if only_pass == 'albums':
         target = _album_pass_target(validated_input_dir, preimport_ran, staged_folders)
-        success = _run_album_pass_if_needed(target, resolved_output_dir, dry_run, timid)
+        success = _run_album_pass_if_needed(target, resolved_output_dir, dry_run, timid, log)
     elif only_pass == 'singles':
-        success = _run_singles_pass_if_needed(validated_input_dir, resolved_output_dir, dry_run)
+        success = _run_singles_pass_if_needed(validated_input_dir, resolved_output_dir, dry_run, log)
     else:
         # Both passes
         target = _album_pass_target(validated_input_dir, preimport_ran, staged_folders)
-        ok1 = _run_album_pass_if_needed(target, resolved_output_dir, dry_run, timid)
-        ok2 = _run_singles_pass_if_needed(validated_input_dir, resolved_output_dir, dry_run)
+        ok1 = _run_album_pass_if_needed(target, resolved_output_dir, dry_run, timid, log)
+        ok2 = _run_singles_pass_if_needed(validated_input_dir, resolved_output_dir, dry_run, log)
         success = ok1 and ok2
 
     # Handle post-import actions

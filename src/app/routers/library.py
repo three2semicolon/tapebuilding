@@ -14,18 +14,12 @@ import os
 from app.services.guard import confine, resolve_in
 from app.services.library_index import LibraryIndex
 from app.services.membership import build_index
-from lib.paths import archive_path, path_key
+from lib.paths import archive_path, path_key, strict_crate_root
 from lib.tags import read_cover, read_tags, safe_move, write_tag
 
 router = APIRouter()
 
 _lib_index = LibraryIndex()
-
-
-def _cache():
-    from app.main import _lib_scan_cache, _lib_scan_lock, _start_scan
-
-    return _lib_scan_cache, _lib_scan_lock, _start_scan
 
 
 def _add_url(rows):
@@ -73,18 +67,15 @@ def library(q: str = "", artist: str = "", album: str = "",
       dir            asc|desc
       offset/limit   paging
     """
-    _lib_scan_cache, _lib_scan_lock, _start_scan = _cache()
-    with _lib_scan_lock:
-        scanning = _lib_scan_cache["scanning"]
-        err = _lib_scan_cache["error"]
-
-    if err:
+    status = _lib_index.status()
+    if status["error"]:
         return {"total": 0, "rows": [], "archive_path": archive_path(),
-                "scanning": False, "error": err}
+                "scanning": False, "error": status["error"]}
 
     # kick off a load if the index is idle (cold start)
-    if _lib_index.status()["state"] == "idle":
+    if status["state"] == "idle":
         _lib_index.load()
+        status = _lib_index.status()
 
     membership = build_index()
     result = _lib_index.rows(
@@ -100,18 +91,16 @@ def library(q: str = "", artist: str = "", album: str = "",
     for row in result["rows"]:
         row["playlists"] = membership.get(path_key(row.get("path", "")), [])
     result["archive_path"] = archive_path()
-    result["scanning"] = scanning
+    result["scanning"] = status["state"] == "scanning"
     return result
 
 
 @router.post("/api/library/rescan")
 def rescan_library():
-    """non-destructive rescan: reloads the index in the background while
-    continuing to serve the last known data."""
-    _lib_scan_cache, _lib_scan_lock, _start_scan = _cache()
-    _start_scan()
+    """non-destructive rescan: reloads the index while continuing to serve
+    the last known data until the reload completes."""
     _lib_index.load(force=True)
-    return {"scanning": True}
+    return {"scanning": _lib_index.status()["state"] == "scanning"}
 
 
 # ---------------------------------------------------------------- file
@@ -143,7 +132,7 @@ def library_file(path: str):
 
 @router.patch("/api/library/file")
 def library_update(path: str, fields: dict):
-    root = archive_path()
+    root = strict_crate_root()
     candidate = resolve_in(root, path)
     if candidate is None:
         return JSONResponse({"error": "not found"}, status_code=404)
@@ -155,19 +144,12 @@ def library_update(path: str, fields: dict):
     entry = _lib_index.by_path(candidate)
     if entry is not None:
         entry.update(read_tags(candidate) or {})
-    # also patch the legacy scan cache for any callers still reading it
-    _lib_scan_cache, _lib_scan_lock, _start_scan = _cache()
-    with _lib_scan_lock:
-        for e in _lib_scan_cache["files"] or []:
-            if e.get("path") == candidate:
-                e.update(read_tags(candidate) or {})
-                break
     return {"ok": True, "changed": changed}
 
 
 @router.post("/api/library/move")
 def library_move(src: str, dst: str):
-    root = archive_path()
+    root = strict_crate_root()
     actual_src = resolve_in(root, src)
     if actual_src is None:
         return JSONResponse({"error": "source not found"}, status_code=404)
@@ -180,11 +162,7 @@ def library_move(src: str, dst: str):
     if entry is not None:
         entry["path"] = actual
         entry["_path_key"] = path_key(actual)
-    # also patch the legacy scan cache
-    _lib_scan_cache, _lib_scan_lock, _start_scan = _cache()
-    with _lib_scan_lock:
-        for e in _lib_scan_cache["files"] or []:
-            if e.get("path") == actual_src:
-                e["path"] = actual
-                break
+        # re-key the by_path index so lookups by the new path resolve
+        _lib_index._by_path.pop(path_key(actual_src), None)
+        _lib_index._by_path[path_key(actual)] = entry
     return {"ok": True, "actual": actual}

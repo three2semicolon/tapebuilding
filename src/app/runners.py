@@ -9,7 +9,7 @@ import datetime
 import os
 import shutil
 
-from lib.paths import archive_path, playlists_path
+from lib.paths import playlists_path, strict_crate_root
 
 
 def _snapshot_playlists(pl_dir):
@@ -54,7 +54,7 @@ def _run_download(job, url, organize=""):
     playlists refresh) which already stages through unorganized/.
     """
     job["log"].append(f"url: {url}")
-    crate = archive_path()
+    crate = strict_crate_root()
     unorganized_dir = os.path.join(crate, "unorganized")
     os.makedirs(unorganized_dir, exist_ok=True)
     if organize:
@@ -94,21 +94,21 @@ def _run_sync(job):
 def _run_cleanup(job):
     from organize.cleanup.apply import run_cleanup
     job["log"].append("running organize cleanup ...")
-    run_cleanup(crate=archive_path(), apply=True, verbose=True)
+    run_cleanup(crate=strict_crate_root(), apply=True, verbose=True)
     job["log"].append("cleanup complete.")
 
 
 def _run_validate(job):
     from organize.validate import validate_all
     job["log"].append("running organize validate ...")
-    validate_all(crate=archive_path(), apply=True, verbose=True)
+    validate_all(crate=strict_crate_root(), apply=True, verbose=True)
     job["log"].append("validation complete.")
 
 
 def _run_preimport(job):
     """stage <crate>/unorganized for a clean beets import (preimport pass)."""
     from organize.preimport import stage as preimport_stage
-    crate = archive_path()
+    crate = strict_crate_root()
     unorganized = os.path.join(crate, "unorganized")
     job["log"].append(f"preimport: staging {unorganized}")
     result = preimport_stage(unorganized, crate, apply=True, verbose=True)
@@ -125,32 +125,42 @@ def _run_preimport(job):
 
 def _run_import(job):
     """import staged <crate>/unorganized into the crate (beets two-pass
-    import). skips preimport since that ran as its own step - re-running it
-    here is idempotent but redundant."""
+    import). preimport runs inside ``run_import`` itself
+    (``no_preimport=False``), so the album pass only targets ``<input>/albums``
+    when preimport actually staged album folders - a flat dir of loose singles
+    is never grouped as one bogus album (the album-pass hazard). beets
+    subprocess output is captured and forwarded line-by-line into the job log.
+    ``--timid`` is never used: it prompts on stdin and would hang the job."""
     from organize.beets_import import run_import
-    crate = archive_path()
+    crate = strict_crate_root()
     unorganized = os.path.join(crate, "unorganized")
     job["log"].append(f"import: {unorganized} -> {crate}")
+
+    def log(line):
+        job["log"].append(line)
+
     result = run_import(
         unorganized,
         output_dir=crate,
-        apply=True,
-        no_preimport=True,
+        no_preimport=False,
         verbose=True,
+        log=log,
     )
     job["result"] = {"ok": bool(result.get("ok"))}
+    report = result.get("import_report") or {}
+    if report:
+        job["result"]["staged_folders"] = len(report.get("staged_folders", []))
+        job["result"]["merged_folders"] = len(report.get("merged_folders", []))
     if not result.get("ok"):
         raise RuntimeError("import failed")
     job["log"].append("import complete")
 
 
 def _run_organize(job):
-    """full organize pipeline: preimport -> import -> cleanup."""
-    _run_preimport(job)
-    job["log"].append("--- preimport done, starting import ---")
+    """full organize pipeline: import (preimport + both beets passes) -> cleanup."""
     _run_import(job)
     from organize.cleanup.apply import run_cleanup
-    crate = archive_path()
+    crate = strict_crate_root()
     job["log"].append("running organize cleanup ...")
     run_cleanup(crate=crate, apply=True, verbose=True)
     job["log"].append("cleanup complete.")

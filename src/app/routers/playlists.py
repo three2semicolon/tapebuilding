@@ -28,10 +28,10 @@ from lib.m3u import (
 )
 from lib.paths import (
     archive_path,
-    crate_root,
     exports_dir,
     path_key,
     playlists_path,
+    strict_crate_root,
     to_rel,
 )
 from lib.tags import read_tags
@@ -362,7 +362,7 @@ def _refresh_or_rebuild(name, rescrape):
             rescrape=rescrape,
             exclude_names=exclude_names,
             playlists_path=playlists_path(),
-            archive_path=crate_root(),
+            archive_path=strict_crate_root(),
             exports_dir=exports_dir(),
             service=service,
             keep_local=True,
@@ -771,7 +771,7 @@ def playlist_ops(name: str, body: OpsRequest):
             new_entries = []
             for p in paths:
                 # validate path is inside the crate
-                root = crate_root()
+                root = strict_crate_root()
                 cand = resolve_in(root, p)
                 if cand is None:
                     continue  # skip paths outside the crate or not on disk

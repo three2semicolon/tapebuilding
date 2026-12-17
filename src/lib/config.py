@@ -80,6 +80,10 @@ _SETTINGS = {
     "DOWNLOAD_PRE_SKIP_EXISTING": (_as_bool, None),
     "DOWNLOAD_COOKIES_FILE": (None, None),
     "DOWNLOAD_RETRIES": (_as_int, None),
+    # server (uvicorn bind) - HOST/PORT env, reload opt-in via RELOAD=1
+    "HOST": (None, "127.0.0.1"),
+    "PORT": (_as_int, 8000),
+    "RELOAD": (_as_bool, False),
     # soundbyte / firebase
     "FIREBASE_PROJECT_ID": (None, None),
     "FIREBASE_CREDENTIALS_PATH": (None, None),

@@ -9,9 +9,8 @@ that ``resolve_in`` (which requires an existing file) resolves them.
 
 from pathlib import Path
 
-import app.main as main_module
-
 from app.routers import library as library_module
+from lib.paths import path_key
 
 
 def _stub_tags(monkeypatch, entries, write_ok=True):
@@ -36,10 +35,13 @@ def _stub_tags(monkeypatch, entries, write_ok=True):
     monkeypatch.setattr(library_module, "write_tag", _write_tag)
 
 
-def _seed_cache(entries):
-    main_module._lib_scan_cache["files"] = [dict(e) for e in entries]
-    main_module._lib_scan_cache["scanning"] = False
-    main_module._lib_scan_cache["error"] = None
+def _seed_index(entries):
+    rows = [dict(e, _path_key=path_key(e["path"])) for e in entries]
+    lib_index = library_module._lib_index
+    lib_index._rows = rows
+    lib_index._by_path = {path_key(e["path"]): e for e in rows}
+    lib_index._state = "ready"
+    lib_index._error = None
 
 
 def test_library_file_outside_crate_is_404(client, monkeypatch, tmp_path):
@@ -78,7 +80,7 @@ def test_tag_write_success_patches_cache(client, monkeypatch, tmp_path):
     Path(track).write_bytes(b"x")
     entries = [{"path": track, "artist": "A", "album": "Album", "title": "T"}]
     _stub_tags(monkeypatch, entries, write_ok=True)
-    _seed_cache(entries)
+    _seed_index(entries)
     monkeypatch.setenv("ARCHIVE_PATH", str(root))
 
     resp = client(
@@ -89,8 +91,8 @@ def test_tag_write_success_patches_cache(client, monkeypatch, tmp_path):
     )
     assert resp.status_code == 200
     assert resp.json() == {"ok": True, "changed": True}
-    # cache entry reflects the new tags
-    cached = main_module._lib_scan_cache["files"][0]
+    # index entry reflects the new tags
+    cached = library_module._lib_index.by_path(track)
     assert cached["artist"] == "B"
     assert cached["album"] == "New Album"
 
@@ -115,7 +117,9 @@ def test_tag_write_failure_reports_500(client, monkeypatch, tmp_path):
 
 
 def test_tag_write_unknown_path_is_404(client, monkeypatch, tmp_path):
-    monkeypatch.setenv("ARCHIVE_PATH", str(tmp_path / "crate"))
+    root = tmp_path / "crate"
+    root.mkdir(parents=True)
+    monkeypatch.setenv("ARCHIVE_PATH", str(root))
     assert client("PATCH", "/api/library/file", params={"path": "nope.mp3"}, json={}).status_code == 404
 
 
@@ -139,11 +143,11 @@ def test_move_success_patches_cache_path(client, monkeypatch, tmp_path):
     dst = str(root / "albums" / "new.mp3")
     entries = [{"path": str(src), "artist": "A", "title": "T"}]
     _stub_tags(monkeypatch, entries)
-    _seed_cache(entries)
+    _seed_index(entries)
     monkeypatch.setenv("ARCHIVE_PATH", str(root))
 
     resp = client("POST", "/api/library/move", params={"src": str(src), "dst": dst})
     assert resp.status_code == 200
     assert resp.json()["actual"] == dst
-    cached = main_module._lib_scan_cache["files"][0]
+    cached = library_module._lib_index.by_path(dst)
     assert cached["path"] == dst

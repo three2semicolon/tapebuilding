@@ -13,12 +13,13 @@ Run:
 The site title comes from the TITLE env var (default "tapedeck").
 """
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+import logging
 import os
-import threading
 from pathlib import Path
 
 from app.config import APP_TITLE, STATIC_DIR
@@ -35,10 +36,111 @@ from app.runners import (  # noqa: F401
     _run_sync,
     _run_validate,
 )
-from lib.paths import archive_path, playlists_path
-from lib.tags import scan_audio
+from lib.exclusion import build_exclude_tokens, load_exclude_names
+from lib.paths import archive_path, playlists_path, strict_crate_root
 
-app = FastAPI(title=APP_TITLE)
+logger = logging.getLogger("tapedeck.app")
+
+_startup_problems: list[str] = []
+
+
+def startup_checks() -> list[str]:
+    """Run crate/config health checks at startup and log the results.
+
+    Returns the list of problem strings (empty when healthy). Problems are
+    also stored on ``_startup_problems`` so the health endpoint and the
+    mutating-route guard can report them without re-running the checks.
+    """
+    global _startup_problems
+    problems: list[str] = []
+
+    # 1. crate root (strict: no guessing at ~/music/tapebuilding)
+    try:
+        crate = strict_crate_root()
+        logger.info("crate root OK: %s", crate)
+    except ValueError as exc:
+        problems.append(str(exc))
+        logger.warning("crate root: %s", exc)
+
+    # 2. playlists path
+    try:
+        pl = playlists_path()
+        if not os.path.isdir(pl):
+            problems.append(f"playlists dir not found: {pl}")
+            logger.warning("playlists dir not found: %s", pl)
+        else:
+            logger.info("playlists path OK: %s", pl)
+    except ValueError as exc:
+        problems.append(str(exc))
+        logger.warning("playlists path: %s", exc)
+
+    # 3. sync exclusions: count tokens and classify name vs id
+    try:
+        exclude_names = load_exclude_names()
+        tokens = build_exclude_tokens(exclude_names)
+        name_count = sum(1 for _, _, is_id in tokens if not is_id)
+        id_count = sum(1 for _, _, is_id in tokens if is_id)
+        logger.info(
+            "sync exclusions: %d tokens (%d name, %d id)",
+            len(tokens),
+            name_count,
+            id_count,
+        )
+    except Exception as exc:  # never let exclusion logging break startup
+        logger.warning("sync exclusions: could not read PLAYLISTS_EXCLUDE: %s", exc)
+
+    # 4. sync available (SPOTIFY_SP_DC set)
+    sync_available = bool(os.getenv("SPOTIFY_SP_DC"))
+    logger.info("sync available: %s", sync_available)
+
+    _startup_problems = problems
+    return problems
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    startup_checks()
+    yield
+
+
+app = FastAPI(title=APP_TITLE, lifespan=lifespan)
+
+
+@app.middleware("http")
+async def refuse_when_unhealthy(request: Request, call_next):
+    """Refuse mutating API routes when the crate isn't configured.
+
+    Startup may run with a missing/blank ARCHIVE_PATH or a missing
+    PLAYLISTS_PATH; in that state mutating routes must not silently target
+    a guessed folder. Read routes and /api/health are still served so the
+    operator can diagnose the problem.
+    """
+    if (
+        request.method in {"POST", "PATCH", "PUT", "DELETE"}
+        and request.url.path.startswith("/api/")
+    ):
+        problems = list(_startup_problems)
+        # Re-check lazily so per-request env overrides (e.g. tests) take effect.
+        try:
+            strict_crate_root()
+        except ValueError as exc:
+            if str(exc) not in problems:
+                problems.append(str(exc))
+        try:
+            pl = playlists_path()
+            if not os.path.isdir(pl):
+                msg = f"playlists dir not found: {pl}"
+                if msg not in problems:
+                    problems.append(msg)
+        except ValueError as exc:
+            if str(exc) not in problems:
+                problems.append(str(exc))
+        if problems:
+            return JSONResponse(
+                {"error": "service unhealthy", "problems": problems},
+                status_code=503,
+            )
+    return await call_next(request)
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -67,57 +169,40 @@ app.include_router(jobs_router.router)
 
 @app.get("/api/health")
 def health():
-    problems = []
+    problems = list(_startup_problems)
     crate = archive_path()
     if not crate or not os.path.isdir(crate):
-        problems.append(f"crate not found: {crate}")
+        msg = f"crate not found: {crate}"
+        if msg not in problems:
+            problems.append(msg)
     try:
         pl = playlists_path()
         if not os.path.isdir(pl):
-            problems.append(f"playlists dir not found: {pl}")
+            msg = f"playlists dir not found: {pl}"
+            if msg not in problems:
+                problems.append(msg)
     except ValueError as exc:
-        problems.append(str(exc))
+        if str(exc) not in problems:
+            problems.append(str(exc))
+    # sync exclusions + sync availability, mirroring startup_checks
+    try:
+        exclude_names = load_exclude_names()
+        tokens = build_exclude_tokens(exclude_names)
+        sync_exclude = {
+            "count": len(tokens),
+            "name": sum(1 for _, _, is_id in tokens if not is_id),
+            "id": sum(1 for _, _, is_id in tokens if is_id),
+        }
+    except Exception:
+        sync_exclude = None
     return {
         "ok": not problems,
         "crate": crate,
         "playlists": playlists_path() if not problems else None,
         "problems": problems,
+        "sync_exclude": sync_exclude,
+        "sync_available": bool(os.getenv("SPOTIFY_SP_DC")),
     }
-
-
-# ---------------------------------------------------------------- library
-# scan cache: the crate can hold 10k+ files and scan_audio reads every tag,
-# so we cache in memory and scan on a background thread. the first load
-# returns "scanning" immediately; subsequent loads are instant from cache.
-# The library router reads this state lazily at request time.
-
-_lib_scan_cache = {"files": None, "scanning": False, "error": None}
-_lib_scan_lock = threading.Lock()
-
-
-def _scan_library_bg():
-    try:
-        files = scan_audio(archive_path())
-        with _lib_scan_lock:
-            _lib_scan_cache["files"] = files
-            _lib_scan_cache["error"] = None
-    except Exception as exc:  # keep the error so the frontend can surface it
-        with _lib_scan_lock:
-            _lib_scan_cache["error"] = str(exc)
-    finally:
-        with _lib_scan_lock:
-            _lib_scan_cache["scanning"] = False
-
-
-def _start_scan():
-    with _lib_scan_lock:
-        if _lib_scan_cache["scanning"]:
-            return
-        _lib_scan_cache["scanning"] = True
-        # keep serving the previous cached files until the new scan lands, so a
-        # rescan never leaves the library looking empty mid-flight
-        _lib_scan_cache["error"] = None
-    threading.Thread(target=_scan_library_bg, daemon=True).start()
 
 
 # ---------------------------------------------------------------- SPA fallback
