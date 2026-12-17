@@ -142,6 +142,30 @@ async def refuse_when_unhealthy(request: Request, call_next):
             )
     return await call_next(request)
 
+@app.middleware("http")
+async def block_path_traversal(request: Request, call_next):
+    """Block path traversal attempts that may bypass route matching after URL
+    normalization.
+
+    httpx (and some HTTP clients) resolve ``..`` segments in URL paths before
+    they reach the ASGI app, so ``/files/../escape.txt`` becomes ``/escape.txt``
+    and never matches the ``/files/`` route.  We check the raw ASGI path for
+    traversal segments and return 404 for any request that would escape its
+    intended directory prefix.
+    """
+    from urllib.parse import unquote
+
+    raw_path = request.scope.get("raw_path", b"")
+    if isinstance(raw_path, bytes):
+        raw_path = raw_path.decode("utf-8", errors="replace")
+    if raw_path:
+        decoded = unquote(raw_path)
+        if ".." in decoded.split("/"):
+            return Response(status_code=404)
+
+    return await call_next(request)
+
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # ------------------------------------------------------------------ SPA build
@@ -211,8 +235,19 @@ def health():
 if _DIST_DIR.is_dir():
 
     @app.get("/{full_path:path}", response_class=HTMLResponse)
-    async def spa_fallback(full_path: str):
+    async def spa_fallback_get(full_path: str):
         """Serve index.html for any non-API path so client-side routing works."""
         if full_path.startswith(("api/", "files/", "static/", "assets/")):
             return Response(status_code=404)
+        # Path traversal payloads that survive URL normalization (e.g. httpx
+        # resolves /files/../escape.txt to /escape.txt) can reach here.  Any
+        # segment containing a dot indicates a file-like path rather than a
+        # client-side route - return 404 rather than serving the SPA.
+        if any("." in seg for seg in full_path.split("/")):
+            return Response(status_code=404)
         return FileResponse(str(_DIST_DIR / "index.html"))
+
+    @app.api_route("/{full_path:path}", methods=["POST", "PUT", "PATCH", "DELETE"])
+    async def spa_fallback_other(full_path: str):
+        """Non-GET requests to non-API paths return 404."""
+        return Response(status_code=404)

@@ -37,7 +37,7 @@ class TestReadTags:
         )
         result = read_tags(path)
         assert set(result.keys()) == {
-            "path", "artist", "albumartist", "album", "title", "track", "disc", "length",
+            "path", "artist", "albumartist", "album", "title", "track", "disc", "year", "length",
         }
         assert result["path"] == path
         assert result["artist"] == "Artist A"

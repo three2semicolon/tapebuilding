@@ -100,7 +100,7 @@ export function JobsView({ onRefresh }: JobsViewProps) {
           }}
           onClick={() => setToast(null)}
         >
-          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.08em, marginBottom: 4 }}>
+          <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 4 }}>
             {toast.type === 'error' ? 'job error' : 'job finished'}
           </div>
           <div style={{ fontSize: 13, whiteSpace: 'pre-wrap' }}>{toast.msg}</div>

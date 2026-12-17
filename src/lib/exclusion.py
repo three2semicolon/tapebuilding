@@ -99,7 +99,7 @@ def _matching_exclude_token(meta, exclude_tokens, match_url=False):
     return None
 
 
-def apply_exclude_filter(selected, exclude_names, match_url=False, warn_unmatched=True):
+def apply_exclude_filter(selected, exclude_names, match_url=False, warn_unmatched=True, env_tokens=None, full_scope=True):
     """Filter playlist dicts, removing excluded ones.
 
     Args:
@@ -108,6 +108,9 @@ def apply_exclude_filter(selected, exclude_names, match_url=False, warn_unmatche
         match_url: When True, name-mode tokens also match playlist_url.
         warn_unmatched: When True, print a warning for exclude tokens that
             matched no playlist.
+        env_tokens: Set of original token strings that came from
+            PLAYLISTS_EXCLUDE (used to label warnings).
+        full_scope: When False (names given), skip unmatched-token warnings.
 
     Returns:
         (filtered, matched_tokens) where filtered is the list of
@@ -120,6 +123,7 @@ def apply_exclude_filter(selected, exclude_names, match_url=False, warn_unmatche
     exclude_tokens = build_exclude_tokens(exclude_names)
     matched_tokens = set()
     filtered = []
+    env_token_set = set(env_tokens) if env_tokens else set()
 
     for meta in selected:
         matched = _matching_exclude_token(meta, exclude_tokens, match_url=match_url)
@@ -128,9 +132,12 @@ def apply_exclude_filter(selected, exclude_names, match_url=False, warn_unmatche
         else:
             matched_tokens.add(matched)
 
-    if warn_unmatched:
+    if warn_unmatched and full_scope:
         for token, _, _ in exclude_tokens:
             if token not in matched_tokens:
-                print(f"warning: --exclude '{token}' did not match any playlist (skipped).")
+                if token in env_token_set:
+                    print(f"warning: PLAYLISTS_EXCLUDE token '{token}' did not match any playlist (skipped).")
+                else:
+                    print(f"warning: --exclude '{token}' did not match any playlist (skipped).")
 
     return filtered, matched_tokens

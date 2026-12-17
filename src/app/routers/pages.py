@@ -11,6 +11,7 @@ from fastapi import APIRouter
 from fastapi.responses import Response
 
 from app.config import APP_TITLE
+from lib.config import HOST, PORT
 from lib.exclusion import load_exclude_names, build_exclude_tokens, apply_exclude_filter
 from lib.paths import exports_dir
 
@@ -23,6 +24,8 @@ def config():
     matched, unmatched = _compute_token_match(exclude_names)
     return {
         "title": APP_TITLE,
+        "host": HOST,
+        "port": PORT,
         "sync_exclude": {
             "tokens": exclude_names,
             "unmatched_tokens": sorted(unmatched),

@@ -13,7 +13,6 @@ import sys
 import click
 from dotenv import load_dotenv
 
-from lib.exclusion import extract_playlist_id_from_url
 from playlists.build import build_playlists
 
 load_dotenv()
@@ -55,25 +54,6 @@ def playlists(apply, all_playlists, mine, names, exclude, rescrape, covers, rein
     if mine and all_playlists:
         click.echo("error: --all and --mine are mutually exclusive.", err=True)
         sys.exit(2)
-
-    if names and exclude:
-        # check for contradictory -p/--playlist and --exclude on the same playlist
-        exclude_ids = set()
-        exclude_names_raw = set()
-        for token in exclude:
-            as_id = extract_playlist_id_from_url(token)
-            if len(as_id) >= 16:
-                exclude_ids.add(as_id)
-            else:
-                exclude_names_raw.add(token)
-        for token in names:
-            as_id = extract_playlist_id_from_url(token)
-            if len(as_id) >= 16 and as_id in exclude_ids:
-                click.echo(f"error: -p '{token}' and --exclude '{token}' are mutually exclusive.", err=True)
-                sys.exit(2)
-            if len(as_id) < 16 and token in exclude_names_raw:
-                click.echo(f"error: -p '{token}' and --exclude '{token}' are mutually exclusive.", err=True)
-                sys.exit(2)
 
     try:
         build_playlists(

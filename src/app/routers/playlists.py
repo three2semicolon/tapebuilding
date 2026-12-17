@@ -367,6 +367,7 @@ def _refresh_or_rebuild(name, rescrape):
             service=service,
             keep_local=True,
             verbose=False,
+            respect_env_exclude_for_names=True,
         )
     except Exception as exc:
         return JSONResponse({"error": f"{op} failed: {exc}"}, status_code=500)
@@ -767,7 +768,16 @@ def playlist_ops(name: str, body: OpsRequest):
 
         if otype == "add":
             paths = op.get("paths") or []
+            ids = op.get("ids") or []
             at = op.get("at")
+            # Resolve entry IDs to paths when paths not given (back-compat).
+            if not paths and ids:
+                id_to_path = {
+                    e.get("id"): e.get("path")
+                    for e in entries_raw
+                    if e.get("id") is not None and e.get("path")
+                }
+                paths = [id_to_path[i] for i in ids if i in id_to_path]
             new_entries = []
             for p in paths:
                 # validate path is inside the crate

@@ -448,6 +448,28 @@ td.numeric, th.numeric { text-align: center; }
   color: var(--outline-soft);
 }
 
+.loading-bar {
+  height: 4px;
+  background: rgba(195, 182, 154, 0.35);
+  border-radius: 2px;
+  overflow: hidden;
+  position: relative;
+  margin-bottom: 14px;
+}
+.loading-bar::after {
+  content: '';
+  position: absolute;
+  left: -100%;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  background: var(--outline-soft);
+  animation: loading-bar 1.5s infinite linear;
+}
+@keyframes loading-bar {
+  to { left: 100%; }
+}
+
 .error-state {
   background: var(--container-dark);
   border: 3px solid var(--text-dark);

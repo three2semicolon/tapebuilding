@@ -16,6 +16,7 @@ import { TrackTable } from './TrackTable'
 import { CoverImage } from './CoverImage'
 import { TrackMenu } from './TrackMenu'
 import { AudioPlayer } from './AudioPlayer'
+import { TagEditorDialog } from './TagEditorDialog'
 
 interface PlaylistDetailViewProps {
   name: string
@@ -40,6 +41,14 @@ export function PlaylistDetailView({
   const etagRef = useRef<string | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [editName, setEditName] = useState(name)
+
+  // Tag editor dialog state (edits one track at a time)
+  const [editTagsPath, setEditTagsPath] = useState<string | null>(null)
+  const [editTagsTrack, setEditTagsTrack] = useState<{
+    artist: string
+    album: string
+    title: string
+  } | null>(null)
 
   // Right-click context menu state
   const [contextMenu, setContextMenu] = useState<{
@@ -261,9 +270,8 @@ export function PlaylistDetailView({
         return
       }
       const entries = playlist?.entries.filter((e) => paths.includes(e.path!)) ?? []
-      const ids = entries.map((e) => e.id).filter((id): id is number => id != null)
       try {
-        await api.applyOps(playlistName, [{ op: 'add', ids }])
+        await api.applyOps(playlistName, [{ op: 'add', paths }])
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
       } catch (err) {
         alert(`Failed to add to playlist: ${err}`)
@@ -292,21 +300,27 @@ export function PlaylistDetailView({
       length: e.length,
     }))
     setClipboard(tracks)
-  }, [selectedEntryPaths, setClipboard])
+    const ids = selectedEntryPaths.map((e) => e.id).filter((id): id is number => id != null)
+    if (ids.length === 0) return
+    applyOps([{ op: 'remove', ids }])
+    handleClearSelection()
+  }, [selectedEntryPaths, setClipboard, applyOps, handleClearSelection])
 
   const handlePasteAfter = useCallback(
-    (_paths: string[], _anchorPath: string) => {
+    (_paths: string[], anchorPath: string) => {
       if (clipboard.length === 0) return
       const paths = clipboard.map((t) => t.path).filter(Boolean)
+      const anchorIndex = playlist?.entries.findIndex((e) => e.path === anchorPath)
+      const at = anchorIndex >= 0 ? anchorIndex + 1 : undefined
       try {
-        void api.applyOps(name, [{ op: 'add', paths }])
+        void api.applyOps(name, [{ op: 'add', paths, ...(at !== undefined ? { at } : {}) }])
         queryClient.invalidateQueries({ queryKey: ['playlist', name] })
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
       } catch (err) {
         alert(`Failed to paste: ${err}`)
       }
     },
-    [clipboard, name, queryClient]
+    [clipboard, name, playlist?.entries, queryClient]
   )
 
   const handlePasteEnd = useCallback(() => {
@@ -321,11 +335,18 @@ export function PlaylistDetailView({
     }
   }, [clipboard, name, queryClient])
 
-  const handleCopyBotUrl = useCallback(() => {
-    const urls = selectedEntryPaths
-      .map((e) => e.path)
-      .filter(Boolean)
-    if (urls.length === 0) return
+  const handleCopyBotUrl = useCallback(async () => {
+    const tracks = selectedEntryPaths.filter((e) => e.rel)
+    if (tracks.length === 0) return
+    let host = '127.0.0.1'
+    let port = 8000
+    try {
+      const cfg = await api.config()
+      host = cfg.host ?? host
+      port = cfg.port ?? port
+    } catch { /* use defaults */ }
+    const encodeRel = (rel: string) => rel.split('/').map(encodeURIComponent).join('/')
+    const urls = tracks.map((e) => `http://${host}:${port}/files/${encodeRel(e.rel!)}`)
     navigator.clipboard.writeText(urls.join('\n'))
   }, [selectedEntryPaths])
 
@@ -367,11 +388,19 @@ export function PlaylistDetailView({
     onGoToAlbum?.(_artist, album)
   }, [onGoToAlbum])
 
-  const handleEditTags = useCallback(() => {
-    const paths = selectedEntryPaths.map((e) => e.path!).filter(Boolean)
-    if (paths.length === 0) return
-    window.location.hash = `edit:${paths.join(',')}`
-  }, [selectedEntryPaths])
+  const handleEditTags = useCallback((paths: string[]) => {
+    const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
+    if (!track?.path) return
+    setEditTagsPath(track.path)
+    setEditTagsTrack({ artist: track.artist, album: track.album, title: track.title })
+  }, [selectedPaths, playlist?.entries])
+
+  const handleEditTagsSave = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['playlist', name] })
+    queryClient.invalidateQueries({ queryKey: ['playlists'] })
+    setEditTagsPath(null)
+    setEditTagsTrack(null)
+  }, [name, queryClient])
 
   // right-click context menu
   const handleContextMenu = (_track: any, x: number, y: number) => {
@@ -665,6 +694,24 @@ export function PlaylistDetailView({
         onDetach={handleDetach}
         onReattach={handleReattach}
       />
+
+      {/* tag editor dialog */}
+      {editTagsPath && editTagsTrack && (
+        <TagEditorDialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) {
+              setEditTagsPath(null)
+              setEditTagsTrack(null)
+            }
+          }}
+          path={editTagsPath}
+          artist={editTagsTrack.artist}
+          album={editTagsTrack.album}
+          title={editTagsTrack.title}
+          onSave={handleEditTagsSave}
+        />
+      )}
     </div>
   )
 }

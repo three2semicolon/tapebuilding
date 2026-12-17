@@ -4,10 +4,11 @@
  */
 
 import { useState, useCallback, useEffect, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { api, type LibraryParams, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { TrackMenu } from './TrackMenu'
+import { TagEditorDialog } from './TagEditorDialog'
 import {
   useSelectedPaths,
   useSelectionStore,
@@ -65,6 +66,15 @@ export function LibraryView({
 
   const queryInputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const queryClient = useQueryClient()
+
+  // Tag editor dialog state (edits one track at a time)
+  const [editTagsPath, setEditTagsPath] = useState<string | null>(null)
+  const [editTagsTrack, setEditTagsTrack] = useState<{
+    artist: string
+    album: string
+    title: string
+  } | null>(null)
 
   const clearDebounce = useCallback(() => {
     if (debounceRef.current) {
@@ -126,7 +136,7 @@ export function LibraryView({
         offset: params.offset,
         limit: params.limit,
       }),
-    placeholderData: data,
+    placeholderData: keepPreviousData,
   })
 
   const tracks: LibraryRow[] = data?.rows ?? []
@@ -219,26 +229,36 @@ export function LibraryView({
     setContextMenu(null)
   }
 
-  const handleAddToPlaylist = (_paths: string[], playlistName: string) => {
-    if (playlistName === '__new__') {
-      const newName = window.prompt('New playlist name:')
-      if (!newName) return
-      api
-        .createPlaylist(newName)
-        .then(() => {
-          // playlist created; user can open it from the sidebar
-        })
-        .catch((err) => alert(`Failed to create playlist: ${err}`))
-      return
-    }
-    alert(
-      'Use the playlist view to add tracks to an existing playlist.'
-    )
-  }
+  const handleAddToPlaylist = useCallback(
+    async (_paths: string[], playlistName: string) => {
+      const paths = _paths.filter(Boolean)
+      if (paths.length === 0) return
+      if (playlistName === '__new__') {
+        const newName = window.prompt('New playlist name:')
+        if (!newName) return
+        try {
+          await api.createPlaylist(newName)
+          queryClient.invalidateQueries({ queryKey: ['playlists'] })
+        } catch (err) {
+          alert(`Failed to create playlist: ${err}`)
+        }
+        return
+      }
+      try {
+        await api.applyOps(playlistName, [{ op: 'add', paths }])
+        queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      } catch (err) {
+        alert(`Failed to add to playlist: ${err}`)
+      }
+    },
+    [queryClient]
+  )
 
-  if (isLoading) {
-    return <div className="loading">loading library…</div>
-  }
+  const handleEditTagsSave = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['library'] })
+    setEditTagsPath(null)
+    setEditTagsTrack(null)
+  }, [queryClient])
 
   if (error) {
     return (
@@ -256,6 +276,7 @@ export function LibraryView({
 
   return (
     <div className="app">
+      {isLoading && <div className="loading-bar" />}
       <div className="page-header">
         <h2>library</h2>
         <div className="page-actions">
@@ -297,7 +318,7 @@ export function LibraryView({
         <div className="form-grid">
           {/* Default: single query box */}
           <div className="form-row">
-            label>query</label>
+            <label>query</label>
             <input
               id="q"
               ref={queryInputRef}
@@ -461,8 +482,11 @@ export function LibraryView({
         }}
         onGoToArtist={(_artist) => {}}
         onGoToAlbum={(_artist, _album) => {}}
-        onEditTags={() => {
-          alert('Edit tags not yet available in library view.')
+        onEditTags={(paths) => {
+          const track = tracks.find((t) => t.path && selectedPaths.has(t.path))
+          if (!track?.path) return
+          setEditTagsPath(track.path)
+          setEditTagsTrack({ artist: track.artist, album: track.album, title: track.title })
         }}
         onRelink={() => {}}
         onDownload={handleDownload}
@@ -472,6 +496,24 @@ export function LibraryView({
         onDetach={() => {}}
         onReattach={() => {}}
       />
+
+      {/* tag editor dialog */}
+      {editTagsPath && editTagsTrack && (
+        <TagEditorDialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open) {
+              setEditTagsPath(null)
+              setEditTagsTrack(null)
+            }
+          }}
+          path={editTagsPath}
+          artist={editTagsTrack.artist}
+          album={editTagsTrack.album}
+          title={editTagsTrack.title}
+          onSave={handleEditTagsSave}
+        />
+      )}
     </div>
   )
 }

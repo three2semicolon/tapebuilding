@@ -42,6 +42,8 @@ from lib.exclusion import (
     extract_playlist_id_from_url,
     apply_exclude_filter,
     effective_exclude_names,
+    load_exclude_names,
+    build_exclude_tokens,
 )
 from download.spotify.spotify_api import get_playlist_tracks
 from download.spotify.spotify_export import export_all_data
@@ -131,7 +133,7 @@ def _group_tracks_by_playlist(rows):
     return groups
 
 
-def _select_playlists(playlists_csv, names, all_playlists, exclude_names=None, service="spotify"):
+def _select_playlists(playlists_csv, names, all_playlists, exclude_names=None, service="spotify", env_tokens=None, full_scope=True):
     """apply scope (names over all_playlists over the 'mine' default) ->
     [(meta_row), ...], then filter out any playlist whose name or id
     matches an exclude_names token.
@@ -162,7 +164,7 @@ def _select_playlists(playlists_csv, names, all_playlists, exclude_names=None, s
         selected = _handle_default_scope(rows, service)
 
     # Apply exclude filter
-    selected = _apply_exclude_filter(selected, exclude_names)
+    selected = _apply_exclude_filter(selected, exclude_names, env_tokens=env_tokens, full_scope=full_scope)
 
     return selected
 
@@ -249,18 +251,36 @@ def _handle_default_scope(rows, service):
             return [r for r in rows if (r.get("owner_id") or "") == user_id]
 
 
-def _apply_exclude_filter(selected, exclude_names):
+def _apply_exclude_filter(selected, exclude_names, env_tokens=None, full_scope=True):
     """Apply exclude filter to remove specified playlists from selection.
 
     Args:
         selected: List of selected playlist dictionaries
         exclude_names: List of playlist names or IDs to exclude
+        env_tokens: Set of original token strings from PLAYLISTS_EXCLUDE
+            (used to label unmatched-token warnings).
+        full_scope: When False (names given), skip unmatched-token warnings.
 
     Returns:
         List of playlist dictionaries with exclusions applied
     """
-    filtered, _ = apply_exclude_filter(selected, exclude_names, match_url=True)
+    filtered, _ = apply_exclude_filter(
+        selected, exclude_names, match_url=True,
+        env_tokens=env_tokens, full_scope=full_scope,
+    )
     return filtered
+
+
+def _name_matches_env_token(name, env_tokens):
+    """Check if a ``names`` token matches any env exclude token."""
+    as_id = extract_playlist_id_from_url(name)
+    is_id = len(as_id) >= 16
+    for token, e_as_id, e_is_id in env_tokens:
+        if is_id and e_is_id and as_id == e_as_id:
+            return True
+        if not is_id and not e_is_id and name == token:
+            return True
+    return False
 
 
 def _read_existing_index(archive_path, exports_dir, reindex, verbose):
@@ -390,6 +410,7 @@ def build_playlists(
     cookies_from_browser=None,
     cookie_file=None,
     keep_local=True,
+    respect_env_exclude_for_names=False,
 ):
     """build/refresh local .m3u8s from current playlist membership (spotify or soundcloud).
 
@@ -413,6 +434,47 @@ def build_playlists(
     # apply the PLAYLISTS_EXCLUDE env default so CLI, run_sync and the app all
     # read the same combined list (I1a)
     exclude_names = effective_exclude_names(exclude_names)
+
+    env_names = load_exclude_names()
+    env_token_set = set(env_names)
+    env_tokens = build_exclude_tokens(env_names)
+
+    # When `names` is given, decide how env exclusions interact with explicit names.
+    full_scope = not bool(names)
+    if names:
+        # Find named playlists that would be excluded by env tokens.
+        excluded_names = [n for n in names if _name_matches_env_token(n, env_tokens)]
+        if respect_env_exclude_for_names:
+            # App behaviour: env exclusions win even over explicit names.
+            # Env tokens stay in exclude_names so _apply_exclude_filter filters them out.
+            pass
+        else:
+            # CLI behaviour: explicit names win over env exclusions. Print a note
+            # for each named playlist that would have been excluded, then drop
+            # the matching env tokens so they don't clobber the explicit request.
+            # Explicit --exclude tokens are never dropped (they're not in env_token_set).
+            for name in excluded_names:
+                print(f"note: {name} is in PLAYLISTS_EXCLUDE but was named explicitly; building it")
+            keep = []
+            for n in exclude_names:
+                if n not in env_token_set:
+                    keep.append(n)
+                    continue
+                n_as_id = extract_playlist_id_from_url(n)
+                n_is_id = len(n_as_id) >= 16
+                remove = False
+                for name in excluded_names:
+                    name_as_id = extract_playlist_id_from_url(name)
+                    name_is_id = len(name_as_id) >= 16
+                    if n_is_id and name_is_id and n_as_id == name_as_id:
+                        remove = True
+                        break
+                    if not n_is_id and not name_is_id and n == name:
+                        remove = True
+                        break
+                if not remove:
+                    keep.append(n)
+            exclude_names = keep
 
     playlists_path_resolved, exports_dir_resolved = _handle_basic_setup(names, playlists_path, exports_dir)
 
@@ -469,7 +531,7 @@ def build_playlists(
         _handle_rescrape(sp, names, exports_dir_resolved, exclude_names, rescrape)
 
     playlists_csv, tracks_csv, service_exports_dir = _determine_file_paths(service, exports_dir_resolved)
-    selected, grouped = _select_and_group_playlists(playlists_csv, tracks_csv, names, all_playlists, exclude_names, service)
+    selected, grouped = _select_and_group_playlists(playlists_csv, tracks_csv, names, all_playlists, exclude_names, service, env_tokens=env_token_set, full_scope=full_scope)
 
     _print_build_info(selected, tracks_csv, verbose, service)
 
@@ -565,9 +627,9 @@ def _determine_file_paths(service, exports_dir_resolved):
     return playlists_csv, tracks_csv, service_exports_dir
 
 
-def _select_and_group_playlists(playlists_csv, tracks_csv, names, all_playlists, exclude_names, service):
+def _select_and_group_playlists(playlists_csv, tracks_csv, names, all_playlists, exclude_names, service, env_tokens=None, full_scope=True):
     """Select and group playlists based on parameters."""
-    selected = _select_playlists(playlists_csv, names, all_playlists, exclude_names=exclude_names, service=service)
+    selected = _select_playlists(playlists_csv, names, all_playlists, exclude_names=exclude_names, service=service, env_tokens=env_tokens, full_scope=full_scope)
     grouped = _group_tracks_by_playlist(_read_csv(tracks_csv))
     return selected, grouped
 

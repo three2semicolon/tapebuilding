@@ -118,11 +118,11 @@ class TestRunImportPreimportAutomatic:
         calls = {"album": [], "singles": []}
         monkeypatch.setattr(
             beets_import, "run_album_pass",
-            lambda target, output_dir, dry_run, timid: calls["album"].append(target) or True,
+            lambda target, output_dir, dry_run, timid, log=None: calls["album"].append(target) or True,
         )
         monkeypatch.setattr(
             beets_import, "run_singles_pass",
-            lambda input_dir, output_dir, dry_run: calls["singles"].append(input_dir) or True,
+            lambda input_dir, output_dir, dry_run, log=None: calls["singles"].append(input_dir) or True,
         )
         monkeypatch.setattr(beets_import, "print_library_stats", lambda *a, **kw: None)
         monkeypatch.setattr(beets_import, "export_library_csv", lambda *a, **kw: None)

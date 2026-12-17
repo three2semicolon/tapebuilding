@@ -9,8 +9,6 @@ has an in-process function to call, for symmetry with download_songs.py -
 no logic was extracted or changed, this is a thin promotion.
 """
 
-from lib.env_defaults import combine_lists
-from lib import config
 from playlists.build import build_playlists
 
 
@@ -25,9 +23,8 @@ def run_sync(
     anything, call `playlists.build.build_playlists(apply=False, ...)`
     directly instead (optionally with rescrape=True if you also want a
     fresh export first)."""
-    # Handle PLAYLISTS_EXCLUDE environment variable as standing default for --exclude
-    exclude_names = combine_lists(exclude_names, config.PLAYLISTS_EXCLUDE)
-
+    # PLAYLISTS_EXCLUDE is applied inside build_playlists() via
+    # effective_exclude_names(), so no combine_lists here (I1a).
     return build_playlists(
         apply=True,
         rescrape=True,

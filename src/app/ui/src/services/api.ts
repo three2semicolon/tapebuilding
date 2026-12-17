@@ -163,6 +163,15 @@ export const api = {
 
   rescanLibrary: () => request('/api/library/rescan', { method: 'POST' }) as Promise<{ scanning: boolean }>,
 
+  patchLibraryFile: (path: string, fields: Record<string, string>) => {
+    const qs = new URLSearchParams()
+    qs.set('path', path)
+    return request(`/api/library/file?${qs}`, {
+      method: 'PATCH',
+      body: JSON.stringify(fields),
+    }) as Promise<{ ok: boolean; changed: string[] }>
+  },
+
   // ------------------------------------------------- tracks / membership
 
   trackPlaylists: (path: string) =>
@@ -224,6 +233,8 @@ export interface SyncExcludeConfig {
 
 export interface Config {
   title: string
+  host: string
+  port: number
   sync_exclude?: SyncExcludeConfig
 }
 
