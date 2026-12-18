@@ -1,24 +1,34 @@
 /**
  * TrackTable - virtualized track table shared by library and playlist views.
- * Uses @tanstack/react-virtual for performant rendering and @dnd-kit for
- * drag-to-reorder within playlists. Selection is controlled via the `selected`
- * prop; row clicks call `onSelectionChange` with the new path set.
- * No checkboxes — click selects, ctrl/cmd+click toggles, shift+click selects
- * a range, right-click opens the context menu.
+ *
+ * Single-line grid rows with a shared grid-template-columns between header
+ * and body. Row key = entry `id` (PlaylistEntry) or `path` (LibraryRow
+ * fallback) so duplicate paths don't collide. No escapeHtml — React escapes
+ * JSX text content by default. Sticky header stays pinned while the virtual
+ * body scrolls.
+ *
+ * Reordering: drag handle only (leftmost column), PointerSensor with distance 6
+ * plus KeyboardSensor, SortableContext keyed by entry id, DragOverlay rendered
+ * at the DndContext level (outside the scroll container). Pass `disabled` to
+ * suppress dragging while the table is sorted or filtered.
  */
 
 import {
   DndContext,
   DragOverlay,
   type DragEndEvent as DragEndEventType,
+  KeyboardSensor,
   PointerSensor,
+  useSensor,
   useSensors,
 } from '@dnd-kit/core'
 import { closestCenter } from '@dnd-kit/core'
-import { useSortable } from '@dnd-kit/sortable'
+import { SortableContext, useSortable } from '@dnd-kit/sortable'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { type LibraryRow, type PlaylistEntry } from '@/services/api'
+import { Icon } from './ui/Icon'
+import { MoreVertical } from 'lucide-react'
 
 type TrackRow = LibraryRow | PlaylistEntry
 
@@ -33,9 +43,37 @@ interface TrackTableProps {
   onReorder?: (fromIndex: number, toIndex: number) => void
   rowHeight?: number
   overscan?: number
+  /** Show the "in playlists" column */
   showPlaylistColumn?: boolean
   /** path -> playlist names, for the "appears in" column */
   membership?: Record<string, string[]>
+  /** crate-relative path of the currently playing track, for row highlight */
+  playingCrateRel?: string | null
+  /** Disable dragging (e.g. while sorted or filtered) */
+  disabled?: boolean
+}
+
+/** Column widths (px) for the shared grid layout. */
+const COL_HANDLE = 24      // drag handle
+const COL_ICON = 40        // # / play button
+const COL_COVER = 56       // cover thumbnail
+const COL_ALBUM = 180      // album
+const COL_ADDED = 130      // date added
+const COL_PLAYLISTS = 200  // in-playlists
+const COL_DURATION = 60    // MM:SS
+
+/** Shared grid-template-columns used by header and every row. */
+const COLUMNS = `${COL_HANDLE}px ${COL_ICON}px ${COL_COVER}px 1fr ${COL_ALBUM}px ${COL_ADDED}px ${COL_PLAYLISTS}px ${COL_DURATION}px`
+
+/** Stable row key: `id` for PlaylistEntry (avoids duplicate path collisions),
+ *  `path` for LibraryRow (no id field). */
+function rowKey(track: TrackRow): string {
+  return 'id' in track && track.id != null ? String(track.id) : track.path || `row-${Math.random()}`
+}
+
+/** Crate-relative path of a track, for matching against `playingCrateRel`. */
+function crateRelOf(track: TrackRow): string | null {
+  return 'rel' in track ? track.rel ?? null : track.path ?? null
 }
 
 export function TrackTable({
@@ -49,6 +87,8 @@ export function TrackTable({
   overscan = 10,
   showPlaylistColumn = false,
   membership,
+  playingCrateRel = null,
+  disabled = false,
 }: TrackTableProps) {
   const parentRef = useRef<HTMLDivElement>(null)
   const [internalSelected, setInternalSelected] = useState<Set<string>>(new Set())
@@ -60,7 +100,10 @@ export function TrackTable({
     [selectedProp, internalSelected]
   )
 
-  const sensors = useSensors({ sensor: PointerSensor, options: {} })
+  const sensors = useSensors(
+    useSensor(PointerSensor, { distance: 6 }),
+    useSensor(KeyboardSensor)
+  )
 
   const virtualizer = useVirtualizer({
     count: tracks.length,
@@ -72,7 +115,7 @@ export function TrackTable({
   const totalHeight = virtualizer.getTotalSize()
   const virtualItems = virtualizer.getVirtualItems()
 
-  const isSelected = (path: string) => selectedSet.has(path)
+  const isSelected = (track: TrackRow) => selectedSet.has(track.path || '')
 
   const handleSelectionChange = useCallback(
     (paths: string[]) => {
@@ -83,7 +126,7 @@ export function TrackTable({
   )
 
   const handleRowClick = useCallback(
-    (e: React.MouseEvent, index: number, path: string) => {
+    (e: React.MouseEvent, index: number, track: TrackRow) => {
       if ((e.target as HTMLElement).closest('a')) return
 
       if (e.shiftKey && anchorIndexRef.current != null) {
@@ -99,17 +142,19 @@ export function TrackTable({
       } else if (e.ctrlKey || e.metaKey) {
         // Toggle individual track
         const next = new Set(selectedSet)
-        if (next.has(path)) next.delete(path)
-        else next.add(path)
+        const p = track.path || ''
+        if (next.has(p)) next.delete(p)
+        else next.add(p)
         handleSelectionChange([...next])
         anchorIndexRef.current = index
       } else {
         // Select only this track
-        const next = path ? [path] : []
+        const p = track.path || ''
+        const next = p ? [p] : []
         handleSelectionChange(next)
         anchorIndexRef.current = index
       }
-      onRowClick?.(tracks[index])
+      onRowClick?.(track)
     },
     [tracks, selectedSet, handleSelectionChange, onRowClick]
   )
@@ -128,8 +173,8 @@ export function TrackTable({
     if (!over || over.id === active.id) return
     const activeId = active.id as string
     const overId = over.id as string
-    const fromIndex = tracks.findIndex((t) => t.path === activeId)
-    const toIndex = tracks.findIndex((t) => t.path === overId)
+    const fromIndex = tracks.findIndex((t) => rowKey(t) === activeId)
+    const toIndex = tracks.findIndex((t) => rowKey(t) === overId)
     if (fromIndex >= 0 && toIndex >= 0 && fromIndex !== toIndex) {
       onReorder(fromIndex, toIndex)
     }
@@ -142,26 +187,61 @@ export function TrackTable({
         className="table-wrap"
         style={{ height: '100%', overflow: 'auto', position: 'relative' }}
       >
-        <div style={{ height: totalHeight, position: 'relative' }}>
-          {virtualItems.map((item) => {
-            const track = tracks[item.index]
-            const path = track.path || ''
-            return (
-              <SortableTrackRow
-                key={path}
-                track={track}
-                index={item.index}
-                virtualItem={item}
-                isSelected={isSelected(path)}
-                onClick={(e) => handleRowClick(e, item.index, path)}
-                onContextMenu={(e) => handleContextMenu(e, item.index)}
-                showPlaylistColumn={showPlaylistColumn}
-                memberships={membership?.[path] ?? []}
-              />
-            )
-          })}
-          {onReorder && <DragOverlay />}
+        {/* Sticky header */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: COLUMNS,
+            position: 'sticky',
+            top: 0,
+            zIndex: 5,
+            background: 'inherit',
+            padding: '0 8px',
+            fontSize: 11,
+            fontWeight: 600,
+            letterSpacing: '0.08em',
+            textTransform: 'uppercase',
+            color: 'var(--outline-soft)',
+            borderBottom: '2px solid var(--outline)',
+          }}
+        >
+          <div className="cell" title="drag to reorder" />
+          <div className="cell">#</div>
+          <div className="cell">Cover</div>
+          <div className="cell">Title / Artist</div>
+          <div className="cell">Album</div>
+          <div className="cell">Added</div>
+          <div className="cell">In Playlists</div>
+          <div className="cell">Duration</div>
         </div>
+
+        {/* Virtual body */}
+        <SortableContext items={tracks.map(rowKey)}>
+          <div style={{ height: totalHeight, position: 'relative' }}>
+            {virtualItems.map((item) => {
+              const track = tracks[item.index]
+              return (
+                <SortableTrackRow
+                  key={rowKey(track)}
+                  track={track}
+                  index={item.index}
+                  virtualItem={item}
+                  isSelected={isSelected(track)}
+                  isPlaying={playingCrateRel != null && crateRelOf(track) === playingCrateRel}
+                  onClick={(e) => handleRowClick(e, item.index, track)}
+                  onRowClick={onRowClick}
+                  onContextMenu={(e) => handleContextMenu(e, item.index)}
+                  showPlaylistColumn={showPlaylistColumn}
+                  memberships={membership?.[track.path ?? ''] ?? []}
+                  disabled={disabled}
+                />
+              )
+            })}
+          </div>
+        </SortableContext>
+
+        {/* DragOverlay at the DndContext level, outside the scroll container */}
+        {onReorder && <DragOverlay />}
       </div>
     </DndContext>
   )
@@ -172,10 +252,13 @@ interface SortableTrackRowProps {
   index: number
   virtualItem: { start: number; size: number }
   isSelected: boolean
+  isPlaying: boolean
   onClick: (e: React.MouseEvent) => void
+  onRowClick?: (track: TrackRow) => void
   onContextMenu: (e: React.MouseEvent) => void
   showPlaylistColumn: boolean
   memberships: string[]
+  disabled: boolean
 }
 
 function SortableTrackRow({
@@ -183,19 +266,23 @@ function SortableTrackRow({
   index,
   virtualItem,
   onClick,
+  onRowClick,
   onContextMenu,
+  isSelected,
+  isPlaying,
   showPlaylistColumn,
   memberships,
+  disabled,
 }: SortableTrackRowProps) {
   const { attributes, listeners, setNodeRef, transform } = useSortable({
-    id: track.path || `row-${index}`,
+    id: rowKey(track),
+    disabled,
   })
 
-  const artist = 'artist' in track ? track.artist : ''
   const title = 'title' in track ? track.title : ''
+  const artist = 'artist' in track ? track.artist : ''
   const album = 'album' in track ? track.album : ''
   const length = 'length' in track ? track.length : 0
-  const url = 'url' in track ? track.url : ''
 
   const mins = Math.floor(length / 60)
   const secs = Math.floor(length % 60).toString().padStart(2, '0')
@@ -209,9 +296,14 @@ function SortableTrackRow({
     right: 0,
     height: virtualItem.size,
     transform: `translateY(${virtualItem.start}px)${dragOffset}`,
-    display: 'flex',
+    display: 'grid',
+    gridTemplateColumns: COLUMNS,
     alignItems: 'center',
     width: '100%',
+    padding: '0 8px',
+    boxSizing: 'border-box',
+    borderBottom: '1px solid var(--container-light)',
+    background: 'transparent',
   }
 
   const handleRowClick = (e: React.MouseEvent) => {
@@ -224,46 +316,61 @@ function SortableTrackRow({
     onContextMenu(e)
   }
 
+  const handleTitleClick = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    onRowClick?.(track)
+  }
+
+  const handleArtistClick = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    onRowClick?.(track)
+  }
+
   return (
     <div
       ref={setNodeRef}
       style={style}
-      {...attributes}
-      {...listeners}
-      className="track-row"
+      className={`track-row${isPlaying ? ' playing' : ''}${isSelected ? ' selected' : ''}`}
       onClick={handleRowClick}
       onContextMenu={handleContextMenu}
     >
-      <span className="sr-only">{escapeHtml(title)}</span>
-      <div className="track-info" style={{ flex: 1, minWidth: 0 }}>
-        <div className="track-title">{escapeHtml(title)}</div>
-        <div className="track-sub">{escapeHtml(artist)} • {escapeHtml(album)}</div>
+      {/* drag handle cell — only this cell initiates a drag */}
+      <div className="cell drag-handle" {...attributes} {...listeners} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Icon as={MoreVertical} size={12} />
       </div>
-      <div className="track-duration numeric">{durationStr}</div>
-      {showPlaylistColumn && (
-        <div className="track-playlists membership">
-          {memberships.length > 0 ? memberships.join(', ') : '–'}
-        </div>
-      )}
-      {url && (
+      <div className="cell track-index">{index + 1}</div>
+      <div className="cell track-cover">
+        <div className="cover-thumb" />
+      </div>
+      <div className="cell track-info">
         <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn small"
+          href="#"
+          onClick={handleTitleClick}
+          className="track-title"
         >
-          bot url
+          {title}
         </a>
-      )}
+        <div className="track-sub">
+          {artist ? (
+            <a
+              href="#"
+              onClick={handleArtistClick}
+              className="track-artist"
+            >
+              {artist}
+            </a>
+          ) : null}
+          {album ? ` • ${album}` : null}
+        </div>
+      </div>
+      <div className="cell track-album">{album}</div>
+      <div className="cell track-added">–</div>
+      <div className="cell track-playlists membership">
+        {memberships.length > 0 ? memberships.join(', ') : '–'}
+      </div>
+      <div className="cell track-duration numeric">{durationStr}</div>
     </div>
   )
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 }

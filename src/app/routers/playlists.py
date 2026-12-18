@@ -41,6 +41,8 @@ from lib.catalog.links import (
     LinkRejected,
     LinksError,
     add_link as _add_link,
+    add_none_link as _add_none_link,
+    add_reject_link as _add_reject_link,
     _build_by_base_index,
     _classify_link,
 )
@@ -1300,3 +1302,38 @@ def add_link_endpoint(body: LinkRequest):
     except LinksError as exc:
         return JSONResponse({"error": str(exc)}, status_code=500)
     return {"ok": True, "path": rel}
+
+
+class LinkRejectRequest(BaseModel):
+    url: str
+    path: str
+
+
+class LinkNoneRequest(BaseModel):
+    url: str
+
+
+@router.post("/api/links/reject")
+def reject_link_endpoint(body: LinkRejectRequest):
+    """Reject a specific crate file for a track URL. The matcher will not
+    link this track to the rejected file."""
+    try:
+        key = _add_reject_link(body.url, body.path)
+    except LinkRejected as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except LinksError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+    return {"ok": True, "key": key}
+
+
+@router.post("/api/links/none")
+def none_link_endpoint(body: LinkNoneRequest):
+    """Mark a track URL as explicitly not linkable ("not in my crate").
+    The matcher will skip this track entirely instead of trying to match it."""
+    try:
+        key = _add_none_link(body.url)
+    except LinkRejected as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except LinksError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+    return {"ok": True, "key": key}

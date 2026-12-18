@@ -145,6 +145,36 @@ export const api = {
       body: JSON.stringify({ url, path, artist: artist || '', title: title || '' }),
     }) as Promise<{ ok: true; path: string }>,
 
+  // ------------------------------------------------- plays
+
+  logPlay: (path: string, durationPlayed: number, completed: boolean) =>
+    request('/api/plays', {
+      method: 'POST',
+      body: JSON.stringify({ path, duration_played: durationPlayed, completed }),
+    }) as Promise<{ ok: true }>,
+
+  playsStats: () =>
+    request('/api/plays/stats') as Promise<{
+      total_plays: number
+      completed_plays: number
+      by_path: Record<string, number>
+      by_completed: Record<string, number>
+    }>,
+
+  // ------------------------------------------------- folders
+
+  getFolders: () =>
+    request('/api/folders') as Promise<{
+      folders: FolderNode[]
+    }>,
+
+  saveFolders: (folders: FolderNode[], etag?: string) =>
+    request('/api/folders', {
+      method: 'PUT',
+      headers: etag ? { 'If-Match': etag } : {},
+      body: JSON.stringify({ folders }),
+    }) as Promise<{ ok: true; etag: string }>,
+
   // ------------------------------------------------- library
 
   getLibrary: (params?: LibraryParams) => {
@@ -270,6 +300,20 @@ export interface PlaylistDetail {
   entries: PlaylistEntry[]
   ghosts: PlaylistEntry[]
   duration: number
+}
+
+export interface FolderNode {
+  id: string
+  name: string
+  type: 'folder'
+  children: (FolderNode | PlaylistNode)[]
+}
+
+export interface PlaylistNode {
+  id: string
+  name: string
+  type: 'playlist'
+  playlist: string
 }
 
 export interface Op {

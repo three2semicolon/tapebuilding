@@ -14,15 +14,23 @@ import {
 } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { CoverImage } from './CoverImage'
+import { SourceBadge } from './ui/SourceBadge'
 import { TrackMenu } from './TrackMenu'
 import { AudioPlayer } from './AudioPlayer'
 import { TagEditorDialog } from './TagEditorDialog'
+import { usePlayerStore } from '@/store/usePlayerStore'
 
 interface PlaylistDetailViewProps {
   name: string
   onBack: () => void
   onGoToArtist?: (artist: string) => void
   onGoToAlbum?: (artist: string, album: string) => void
+  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  toastError?: (message: string, duration?: number) => string
+  confirm?: (title: string, message?: string, opts?: { confirmLabel?: string; cancelLabel?: string }) => Promise<boolean>
+  prompt?: (title: string, message?: string, defaultValue?: string) => Promise<string | null>
+  /** When true, the view opens already in rename mode (used after creating a new playlist). */
+  startEditing?: boolean
 }
 
 export function PlaylistDetailView({
@@ -30,6 +38,11 @@ export function PlaylistDetailView({
   onBack,
   onGoToArtist,
   onGoToAlbum,
+  showToast,
+  toastError,
+  confirm,
+  prompt,
+  startEditing = false,
 }: PlaylistDetailViewProps) {
   const queryClient = useQueryClient()
   const selectedPaths = useSelectedPaths()
@@ -39,7 +52,7 @@ export function PlaylistDetailView({
   const setClipboard = useSelectionStore((s) => s.setClipboard)
 
   const etagRef = useRef<string | null>(null)
-  const [isEditing, setIsEditing] = useState(false)
+  const [isEditing, setIsEditing] = useState(startEditing)
   const [editName, setEditName] = useState(name)
 
   // Tag editor dialog state (edits one track at a time)
@@ -111,7 +124,7 @@ export function PlaylistDetailView({
         queryClient.invalidateQueries({ queryKey: ['playlist', name] })
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
       } catch (err) {
-        alert(`Failed to apply ops: ${err}`)
+        toastError?.(`Failed to apply ops: ${err}`)
       }
     },
     [name, playlist, queryClient]
@@ -125,13 +138,37 @@ export function PlaylistDetailView({
   }, [selectedEntryPaths, applyOps, handleClearSelection])
 
   const handleReorder = useCallback(
-    (fromIndex: number, toIndex: number) => {
+    async (fromIndex: number, toIndex: number) => {
       if (!playlist) return
-      if (playlist.entries[fromIndex].id == null) return
-      applyOps([{ op: 'move', ids: [playlist.entries[fromIndex].id!], to: toIndex }])
+      const movingId = playlist.entries[fromIndex].id
+      if (movingId == null) return
+
+      // Optimistic update: move the entry in the query cache immediately.
+      const previous = queryClient.getQueryData<PlaylistDetail>(['playlist', name])
+      if (!previous) return
+
+      const nextEntries = [...previous.entries]
+      const [moved] = nextEntries.splice(fromIndex, 1)
+      nextEntries.splice(toIndex, 0, moved)
+
+      queryClient.setQueryData<PlaylistDetail>(['playlist', name], {
+        ...previous,
+        entries: nextEntries,
+      })
+
+      try {
+        await api.applyOps(name, [{ op: 'move', ids: [movingId], to: toIndex }], etagRef.current ?? undefined)
+        etagRef.current = undefined // force refetch to get fresh etag
+        queryClient.invalidateQueries({ queryKey: ['playlist', name] })
+        queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      } catch (err) {
+        // Rollback optimistic update on conflict or any failure.
+        queryClient.setQueryData<PlaylistDetail>(['playlist', name], previous)
+        toastError?.(`Failed to reorder: ${err}`)
+      }
       handleClearSelection()
     },
-    [playlist, applyOps, handleClearSelection]
+    [playlist, name, queryClient, toastError, handleClearSelection]
   )
 
   const handleMoveToTop = useCallback(() => {
@@ -157,7 +194,7 @@ export function PlaylistDetailView({
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
     } catch (err) {
-      alert(`Undo failed: ${err}`)
+      toastError?.(`Undo failed: ${err}`)
     }
   }, [name, queryClient])
 
@@ -168,7 +205,7 @@ export function PlaylistDetailView({
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
     } catch (err) {
-      alert(`Detach failed: ${err}`)
+      toastError?.(`Detach failed: ${err}`)
     }
   }, [name, queryClient])
 
@@ -179,7 +216,7 @@ export function PlaylistDetailView({
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
     } catch (err) {
-      alert(`Reattach failed: ${err}`)
+      toastError?.(`Reattach failed: ${err}`)
     }
   }, [name, queryClient])
 
@@ -190,7 +227,7 @@ export function PlaylistDetailView({
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
     } catch (err) {
-      alert(`Refresh failed: ${err}`)
+      toastError?.(`Refresh failed: ${err}`)
     }
   }, [name, queryClient])
 
@@ -201,7 +238,7 @@ export function PlaylistDetailView({
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
     } catch (err) {
-      alert(`Rebuild failed: ${err}`)
+      toastError?.(`Rebuild failed: ${err}`)
     }
   }, [name, queryClient])
 
@@ -213,7 +250,7 @@ export function PlaylistDetailView({
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
       refetch()
     } catch (err) {
-      alert(`Relink failed: ${err}`)
+      toastError?.(`Relink failed: ${err}`)
     }
   }, [name, queryClient, refetch])
 
@@ -224,20 +261,21 @@ export function PlaylistDetailView({
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
       refetch()
     } catch (err) {
-      alert(`Failed to upload cover: ${err}`)
+      toastError?.(`Failed to upload cover: ${err}`)
     }
   }, [name, queryClient, refetch])
 
   const handleDeletePlaylist = useCallback(async () => {
-    if (!window.confirm(`Delete playlist "${name}"?`)) return
+    if (!(await confirm?.(`Delete playlist "${name}"?`, 'This cannot be undone.'))) return
     try {
       await api.deletePlaylist(name)
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      showToast?.(`Playlist "${name}" deleted`, { type: 'success' })
       onBack()
     } catch (err) {
-      alert(`Delete failed: ${err}`)
+      toastError?.(`Delete failed: ${err}`)
     }
-  }, [name, queryClient, onBack])
+  }, [name, queryClient, onBack, confirm, showToast, toastError])
 
   const handleRenameSave = useCallback(async () => {
     if (!editName.trim() || editName === name) {
@@ -249,7 +287,7 @@ export function PlaylistDetailView({
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
     } catch (err) {
-      alert(`Rename failed: ${err}`)
+      toastError?.(`Rename failed: ${err}`)
     }
     setIsEditing(false)
   }, [name, editName, queryClient])
@@ -259,13 +297,18 @@ export function PlaylistDetailView({
       const paths = selectedEntryPaths.map((e) => e.path!).filter(Boolean)
       if (paths.length === 0) return
       if (playlistName === '__new__') {
-        const newName = window.prompt('New playlist name:')
+        if (!prompt) {
+          toastError?.('New playlist prompt not available')
+          return
+        }
+        const newName = await prompt('New playlist', 'Enter a playlist name:')
         if (!newName) return
         try {
           await api.createPlaylist(newName)
           queryClient.invalidateQueries({ queryKey: ['playlists'] })
+          showToast?.(`Playlist "${newName}" created`, { type: 'success' })
         } catch (err) {
-          alert(`Failed to create playlist: ${err}`)
+          toastError?.(`Failed to create playlist: ${err}`)
         }
         return
       }
@@ -273,11 +316,12 @@ export function PlaylistDetailView({
       try {
         await api.applyOps(playlistName, [{ op: 'add', paths }])
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
+        showToast?.(`Added ${paths.length} track(s) to "${playlistName}"`, { type: 'success' })
       } catch (err) {
-        alert(`Failed to add to playlist: ${err}`)
+        toastError?.(`Failed to add to playlist: ${err}`)
       }
     },
-    [selectedEntryPaths, playlist?.entries, queryClient]
+    [selectedEntryPaths, playlist?.entries, queryClient, showToast, toastError, prompt]
   )
 
   const handleCopy = useCallback(() => {
@@ -317,10 +361,10 @@ export function PlaylistDetailView({
         queryClient.invalidateQueries({ queryKey: ['playlist', name] })
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
       } catch (err) {
-        alert(`Failed to paste: ${err}`)
+        toastError?.(`Failed to paste: ${err}`)
       }
     },
-    [clipboard, name, playlist?.entries, queryClient]
+    [clipboard, name, playlist?.entries, queryClient, toastError]
   )
 
   const handlePasteEnd = useCallback(() => {
@@ -331,9 +375,9 @@ export function PlaylistDetailView({
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
     } catch (err) {
-      alert(`Failed to paste: ${err}`)
+      toastError?.(`Failed to paste: ${err}`)
     }
-  }, [clipboard, name, queryClient])
+  }, [clipboard, name, queryClient, toastError])
 
   const handleCopyBotUrl = useCallback(async () => {
     const tracks = selectedEntryPaths.filter((e) => e.rel)
@@ -355,30 +399,42 @@ export function PlaylistDetailView({
     navigator.clipboard.writeText(paths.join('\n'))
   }, [selectedEntryPaths])
 
-  const handleDownload = useCallback(() => {
+  const handleDownload = async () => {
     const tracks = selectedEntryPaths
     if (tracks.length === 0) return
-    const url = window.prompt(
-      'Download URL (spotify/youtube link or search query):',
-      ''
-    )
+    if (!prompt) {
+      toastError?.('Download prompt not available')
+      return
+    }
+    const url = await prompt('Download URL', 'Enter a Spotify, YouTube, or search query:', '')
     if (!url) return
-    void api.createJob('download', url).then(() => {
-      // job created; user can watch it on the jobs page
-    }).catch((err) => alert(`Failed to start download: ${err}`))
-  }, [selectedEntryPaths])
+    try {
+      await api.createJob('download', url)
+      showToast?.('Download started', { type: 'success' })
+    } catch (err) {
+      toastError?.(`Failed to start download: ${err}`)
+    }
+  }
 
-  const handleLinkToFile = useCallback(() => {
+  const handleLinkToFile = async () => {
     const tracks = selectedEntryPaths
     if (tracks.length === 0) return
-    const url = window.prompt('Link URL (spotify/youtube):', '')
+    if (!prompt) {
+      toastError?.('Link prompt not available')
+      return
+    }
+    const url = await prompt('Link URL', 'Enter a Spotify or YouTube URL:', '')
     if (!url) return
     const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
     if (!track) return
-    void api.addLink(url, track.path!, track.artist, track.title).then(() => {
+    try {
+      await api.addLink(url, track.path!, track.artist, track.title)
       refetch()
-    }).catch((err) => alert(`Failed to link: ${err}`))
-  }, [selectedEntryPaths, playlist?.entries, selectedPaths, refetch])
+      showToast?.('Track linked', { type: 'success' })
+    } catch (err) {
+      toastError?.(`Failed to link: ${err}`)
+    }
+  }
 
   const handleGoToArtist = useCallback((artist: string) => {
     onGoToArtist?.(artist)
@@ -437,71 +493,94 @@ export function PlaylistDetailView({
     : playlist.kind === 'detached' ? 'detached'
     : 'local'
 
+  const playingCrateRel = usePlayerStore((s) => s.track?.crateRel ?? null)
+
   const mins = Math.floor(playlist.duration / 60)
   const secs = Math.floor(playlist.duration % 60).toString().padStart(2, '0')
 
   return (
     <div className="app">
       <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button className="btn small secondary" onClick={onBack}>
-            ← back
-          </button>
-          <h2 style={{ margin: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button className="btn small secondary" onClick={onBack}>
+              ← back
+            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <h2 style={{ margin: 0, fontSize: 20 }}>
+                  {isEditing ? (
+                    <input
+                      id="rename-playlist"
+                      autoFocus
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onBlur={() => setIsEditing(false)}
+                      onKeyPress={(e) => e.key === 'Enter' && setIsEditing(false)}
+                      style={{
+                        fontFamily: 'var(--font-display)',
+                        fontSize: 20,
+                        background: 'transparent',
+                        color: 'var(--outline)',
+                        border: 'none',
+                        padding: 0,
+                        width: 'auto',
+                      }}
+                    />
+                  ) : (
+                    editName
+                  )}
+                </h2>
+                <SourceBadge source={playlist.kind} />
+              </div>
+              <div className="muted" style={{ fontSize: 12 }}>
+                {entries.length} track{entries.length !== 1 ? 's' : ''} ·
+                {mins}:{secs} · {kindLabel}
+                {ghosts.length > 0 && (
+                  <>
+                    &nbsp;·&nbsp;
+                    <span className="tag warn">{ghosts.length} missing</span>
+                  </>
+                )}
+              </div>
+            </div>
             {isEditing ? (
-              <input
-                id="rename-playlist"
-                autoFocus
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                onBlur={() => setIsEditing(false)}
-                onKeyPress={(e) => e.key === 'Enter' && setIsEditing(false)}
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontSize: 20,
-                  background: 'transparent',
-                  color: 'var(--outline)',
-                  border: 'none',
-                  padding: 0,
-                  width: 'auto',
-                }}
-              />
+              <>
+                <button className="btn small" onClick={() => setIsEditing(false)}>
+                  cancel
+                </button>
+                <button className="btn small" onClick={handleRenameSave}>
+                  save
+                </button>
+              </>
             ) : (
-              editName
+              <button
+                className="btn small"
+                onClick={() => {
+                  setEditName(name)
+                  setIsEditing(true)
+                }}
+              >
+                rename
+              </button>
             )}
-          </h2>
-          {isEditing ? (
-            <>
-              <button className="btn small" onClick={() => setIsEditing(false)}>cancel</button>
-              <button className="btn small" onClick={handleRenameSave}>save</button>
-            </>
-          ) : (
-            <button
-              className="btn small"
-              onClick={() => {
-                setEditName(name)
-                setIsEditing(true)
-              }}
-            >
-              rename
+            <span className={`tag ${kindLabel}`}>{kindLabel}</span>
+            {playlist.edited && <span className="tag warn">edited</span>}
+            <span className="tag">{playlist.etag}</span>
+          </div>
+          <div className="page-actions">
+            <button className="btn secondary" onClick={handleUndo} disabled={!playlist.edited}>
+              undo
             </button>
-          )}
-          <span className={`tag ${kindLabel}`}>{kindLabel}</span>
-          {playlist.edited && <span className="tag warn">edited</span>}
-          <span className="tag">{playlist.etag}</span>
-        </div>
-        <div className="page-actions">
-          <button className="btn secondary" onClick={handleUndo} disabled={!playlist.edited}>
-            undo
-          </button>
-          {playlist.kind !== 'detached' && (
-            <button className="btn small secondary" onClick={handleRelink}>
-              relink ghosts
+            {playlist.kind !== 'detached' && (
+              <button className="btn small secondary" onClick={handleRelink}>
+                relink ghosts
+              </button>
+            )}
+            <button className="btn danger" onClick={handleDeletePlaylist}>
+              delete
             </button>
-          )}
-          <button className="btn danger" onClick={handleDeletePlaylist}>
-            delete
-          </button>
+          </div>
         </div>
       </div>
 
@@ -632,6 +711,8 @@ export function PlaylistDetailView({
             onContextMenu={handleContextMenu}
             showPlaylistColumn={false}
             membership={membership}
+            playingCrateRel={playingCrateRel}
+            disabled={false}
           />
 
           {ghosts.length > 0 && (
@@ -646,6 +727,7 @@ export function PlaylistDetailView({
                 onContextMenu={handleContextMenu}
                 showPlaylistColumn={false}
                 membership={membership}
+                playingCrateRel={playingCrateRel}
               />
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                 <button className="btn small secondary" onClick={handleRelink}>

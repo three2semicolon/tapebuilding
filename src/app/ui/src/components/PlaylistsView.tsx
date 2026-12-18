@@ -6,12 +6,17 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Playlist } from '@/services/api'
 import { PlaylistCard } from './PlaylistCard'
+import { useToast } from '@/components/ui/Toast'
+import { useConfirm } from '@/components/ui/Dialogs'
 
 interface PlaylistsViewProps {
   onSelectPlaylist: (name: string) => void
+  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  toastError?: (message: string, duration?: number) => string
+  confirm?: (title: string, message?: string, opts?: { confirmLabel?: string; cancelLabel?: string }) => Promise<boolean>
 }
 
-export function PlaylistsView({ onSelectPlaylist }: PlaylistsViewProps) {
+export function PlaylistsView({ onSelectPlaylist, showToast, toastError, confirm }: PlaylistsViewProps) {
   const [newName, setNewName] = useState('')
 
   const { data, isLoading, error, refetch } = useQuery({
@@ -29,17 +34,17 @@ export function PlaylistsView({ onSelectPlaylist }: PlaylistsViewProps) {
       setNewName('')
       refetch()
     } catch (err) {
-      alert(`Failed to create playlist: ${err}`)
+      toastError?.(`Failed to create playlist: ${err}`)
     }
   }
 
   const handleDelete = async (name: string) => {
-    if (!window.confirm(`Delete playlist "${name}"?`)) return
+    if (!(await confirm?.(`Delete playlist "${name}"?`, 'This cannot be undone.'))) return
     try {
       await api.deletePlaylist(name)
       refetch()
     } catch (err) {
-      alert(`Failed to delete playlist: ${err}`)
+      toastError?.(`Failed to delete playlist: ${err}`)
     }
   }
 

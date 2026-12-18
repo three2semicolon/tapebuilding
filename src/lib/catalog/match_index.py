@@ -5,6 +5,7 @@ Extracted from matcher.py to reduce file size and improve organization.
 
 import collections
 import difflib
+import os
 
 from .row_access import (
     _row_title, _row_artist, _row_album, _row_duration_seconds,
@@ -598,6 +599,24 @@ class MatchIndex:
         linked = self._match_link(row)
         if linked is not None:
             return linked, MANUAL_LINK_TIER
+
+        # Check for manual link entries (none / reject) for this row's URL.
+        key = link_key(_row_get(row, 'spotify_url', default=''))
+        link = self.links.get(key) if key and self.links else None
+
+        # "none" entry: user explicitly says this track is not in my crate.
+        # Skip all matching tiers for this row.
+        if link and link.get('none'):
+            return None, MANUAL_LINK_TIER
+
+        # Build the set of rejected crate paths for this track URL, if any.
+        reject_paths = set()
+        if link and link.get('reject'):
+            root = self.library_root or archive_path()
+            for rel in link['reject']:
+                full = os.path.join(root, *rel.split('/'))
+                reject_paths.add(os.path.normcase(os.path.normpath(full)))
+
         title_key = normalize_key(_row_title(row))
         want_dur = _row_duration_seconds(row)
         for tier_number, tier_fn in (
@@ -606,15 +625,22 @@ class MatchIndex:
         ):
             entry = tier_fn(row, title_key, want_dur)
             if entry is not None:
-                return entry, tier_number
+                entry_path = os.path.normcase(os.path.normpath(entry.get('path', '')))
+                if entry_path not in reject_paths:
+                    return entry, tier_number
         # tiers 7-9: SoundCloud-only, only reached after 1-6 all missed, so they
         # can never change an existing (spotify or soundcloud) match.
         if self._is_soundcloud(row):
+            # "none" also applies to loose tiers
+            if link and link.get('none'):
+                return None, MANUAL_LINK_TIER
             if self._loose is None:
                 self._loose = SoundcloudLooseIndex(self.catalog)
             entry, tier_number = self._loose.match(row)
             if entry is not None:
-                return entry, tier_number
+                entry_path = os.path.normcase(os.path.normpath(entry.get('path', '')))
+                if entry_path not in reject_paths:
+                    return entry, tier_number
         return None, None
 
     @staticmethod

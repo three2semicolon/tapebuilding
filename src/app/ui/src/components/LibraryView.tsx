@@ -9,6 +9,7 @@ import { api, type LibraryParams, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
+import { usePlayerStore } from '@/store/usePlayerStore'
 import {
   useSelectedPaths,
   useSelectionStore,
@@ -17,11 +18,19 @@ import {
 interface LibraryViewProps {
   initialFilter?: { artist?: string; album?: string }
   onFilterApplied?: () => void
+  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  toastError?: (message: string, duration?: number) => string
+  confirm?: (title: string, message?: string, opts?: { confirmLabel?: string; cancelLabel?: string }) => Promise<boolean>
+  prompt?: (title: string, message?: string, defaultValue?: string) => Promise<string | null>
 }
 
 export function LibraryView({
   initialFilter,
   onFilterApplied,
+  showToast,
+  toastError,
+  confirm,
+  prompt,
 }: LibraryViewProps) {
   const [params, setParams] = useState<LibraryParams>({
     sort: 'artist',
@@ -162,6 +171,11 @@ export function LibraryView({
   // --- membership (which playlists each track appears in) ------------------
   // Built from the `playlists` field the library API now attaches to each
   // row (B4), avoiding the separate POST /api/tracks/playlists call.
+  const playingCrateRel = usePlayerStore((s) => s.track?.crateRel ?? null)
+
+  // --- membership (which playlists each track appears in) ------------------
+  // Built from the `playlists` field the library API now attaches to each
+  // row (B4), avoiding the separate POST /api/tracks/playlists call.
   const membership: Record<string, string[]> = {}
   for (const t of tracks) {
     if (t.path && t.playlists) {
@@ -193,31 +207,32 @@ export function LibraryView({
   }
 
   const handlePasteAfter = () => {
-    alert(
-      'Paste is only available inside a playlist view. Open a playlist and paste there.'
-    )
+    toastError?.('Paste is only available inside a playlist view. Open a playlist and paste there.')
   }
 
   const handlePasteEnd = () => {
-    alert(
-      'Paste is only available inside a playlist view. Open a playlist and paste there.'
-    )
+    toastError?.('Paste is only available inside a playlist view. Open a playlist and paste there.')
   }
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     const track = tracks.find((t) => selectedPaths.has(t.path))
     if (!track) return
-    const url = window.prompt(
-      'Download URL (spotify/youtube link or search query):',
+    if (!prompt) {
+      toastError?.('Download prompt not available')
+      return
+    }
+    const url = await prompt(
+      'Download URL',
+      'Enter a Spotify, YouTube, or search query:',
       ''
     )
     if (!url) return
-    void api
-      .createJob('download', url)
-      .then(() => {
-        // job created; user can watch it on the jobs page
-      })
-      .catch((err) => alert(`Failed to start download: ${err}`))
+    try {
+      await api.createJob('download', url)
+      showToast?.('Download started', { type: 'success' })
+    } catch (err) {
+      toastError?.(`Failed to start download: ${err}`)
+    }
   }
 
   // --- right-click context menu --------------------------------------------
@@ -234,24 +249,30 @@ export function LibraryView({
       const paths = _paths.filter(Boolean)
       if (paths.length === 0) return
       if (playlistName === '__new__') {
-        const newName = window.prompt('New playlist name:')
+        if (!prompt) {
+          toastError?.('New playlist prompt not available')
+          return
+        }
+        const newName = await prompt('New playlist', 'Enter a playlist name:')
         if (!newName) return
         try {
           await api.createPlaylist(newName)
           queryClient.invalidateQueries({ queryKey: ['playlists'] })
+          showToast?.(`Playlist "${newName}" created`, { type: 'success' })
         } catch (err) {
-          alert(`Failed to create playlist: ${err}`)
+          toastError?.(`Failed to create playlist: ${err}`)
         }
         return
       }
       try {
         await api.applyOps(playlistName, [{ op: 'add', paths }])
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
+        showToast?.(`Added ${paths.length} track(s) to "${playlistName}"`, { type: 'success' })
       } catch (err) {
-        alert(`Failed to add to playlist: ${err}`)
+        toastError?.(`Failed to add to playlist: ${err}`)
       }
     },
-    [queryClient]
+    [queryClient, showToast, toastError, prompt]
   )
 
   const handleEditTagsSave = useCallback(() => {
@@ -432,6 +453,7 @@ export function LibraryView({
           onContextMenu={handleContextMenu}
           showPlaylistColumn={true}
           membership={membership}
+          playingCrateRel={playingCrateRel}
         />
         {tracks.length === 0 && (
           <div className="muted" style={{ textAlign: 'center', padding: 20, marginTop: 10 }}>
@@ -491,7 +513,7 @@ export function LibraryView({
         onRelink={() => {}}
         onDownload={handleDownload}
         onLinkToFile={() => {
-          alert('Link to file not yet available in library view.')
+          toastError?.('Link to file not yet available in library view.')
         }}
         onDetach={() => {}}
         onReattach={() => {}}

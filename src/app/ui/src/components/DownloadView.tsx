@@ -5,12 +5,15 @@
 
 import { useState } from 'react'
 import { api } from '@/services/api'
+import { useToast } from '@/components/ui/Toast'
 
 interface DownloadViewProps {
   onBack: () => void
+  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  toastError?: (message: string, duration?: number) => string
 }
 
-export function DownloadView({ onBack }: DownloadViewProps) {
+export function DownloadView({ onBack, showToast, toastError }: DownloadViewProps) {
   const [url, setUrl] = useState('')
   const [organize, setOrganize] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -25,7 +28,7 @@ export function DownloadView({ onBack }: DownloadViewProps) {
       setLastJobId(id)
       setUrl('')
     } catch (err) {
-      alert(`Failed to start download: ${err}`)
+      toastError?.(`Failed to start download: ${err}`)
     } finally {
       setSubmitting(false)
     }
@@ -37,7 +40,7 @@ export function DownloadView({ onBack }: DownloadViewProps) {
       const { id } = await api.syncPlaylists()
       setLastJobId(id)
     } catch (err) {
-      alert(`Failed to start sync: ${err}`)
+      toastError?.(`Failed to start sync: ${err}`)
     } finally {
       setSubmitting(false)
     }

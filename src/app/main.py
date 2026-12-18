@@ -23,7 +23,7 @@ import os
 from pathlib import Path
 
 from app.config import APP_TITLE, STATIC_DIR
-from app.routers import files, jobs as jobs_router, library, pages, playlists
+from app.routers import files, folders, jobs as jobs_router, library, pages, playlists, plays
 # The real runner implementations live in app.runners; re-export them here so
 # app.routers.jobs (which does `from app.main import _run_*`) and the test
 # suite (which patches main_module._run_*) both work.
@@ -185,6 +185,8 @@ app.include_router(pages.router)
 app.include_router(library.router)
 app.include_router(files.router)
 app.include_router(playlists.router)
+app.include_router(plays.router)
+app.include_router(folders.router)
 app.include_router(jobs_router.router)
 
 # runner names kept as module attributes so the test suite can patch

@@ -40,6 +40,7 @@ the catalog and would never see them.
 import datetime
 import json
 import os
+import threading
 from collections import defaultdict
 from urllib.parse import urlsplit
 
@@ -48,6 +49,12 @@ from lib.tags import EXTENSIONS
 from .indexer import SKIP_TOPLEVEL
 
 LINKS_NAME = '.manual_links.json'
+
+# serializes concurrent writers to .manual_links.json so a read-modify-write
+# from one request can't be clobbered by another. reentrant so save_links()
+# can be called from within add_link()/add_none_link()/add_reject_link()
+# without deadlocking.
+_links_lock = threading.RLock()
 
 
 class LinksError(Exception):
@@ -84,9 +91,10 @@ def link_key(url):
 
 
 def path_key(p):
-    """comparison key for filesystem paths (symlinks resolved, case-folded
-    on Windows)."""
-    return os.path.normcase(os.path.realpath(p))
+    """comparison key for filesystem paths (case-folded on Windows, '..'
+    resolved, no disk I/O). matches lib.paths.path_key so both modules
+    produce identical keys for the same path."""
+    return os.path.normcase(os.path.normpath(p))
 
 
 def load_links(path=None):
@@ -121,12 +129,13 @@ def load_links_safe(path=None):
 
 def save_links(links, path=None):
     path = path or links_path()
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(links, f, ensure_ascii=False, indent=2, sort_keys=True)
-        f.write('\n')
-    os.replace(tmp, path)
+    with _links_lock:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        tmp = path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(links, f, ensure_ascii=False, indent=2, sort_keys=True)
+            f.write('\n')
+        os.replace(tmp, path)
 
 
 def crate_relpath(file_path, library_root):
@@ -162,16 +171,52 @@ def add_link(key, file_path, artist='', title='', library_root=None, links_file=
     if not k:
         raise LinkRejected("no track URL to key the link on")
     rel = crate_relpath(file_path, library_root or archive_path())
-    links = load_links(links_file)
-    links[k] = {
-        'path': rel,
-        'basename': rel.rsplit('/', 1)[-1],
-        'artist': artist or '',
-        'title': title or '',
-        'added': datetime.date.today().isoformat(),
-    }
-    save_links(links, links_file)
+    with _links_lock:
+        links = load_links(links_file)
+        links[k] = {
+            'path': rel,
+            'basename': rel.rsplit('/', 1)[-1],
+            'artist': artist or '',
+            'title': title or '',
+            'added': datetime.date.today().isoformat(),
+        }
+        save_links(links, links_file)
     return rel
+
+
+def add_none_link(key, links_file=None):
+    """mark a track URL as explicitly not linkable ("not in my crate").
+    the matcher will skip this track entirely instead of trying to match it.
+    returns the canonical key."""
+    k = link_key(key)
+    if not k:
+        raise LinkRejected("no track URL to key the link on")
+    with _links_lock:
+        links = load_links(links_file)
+        links[k] = {'none': True}
+        save_links(links, links_file)
+    return k
+
+
+def add_reject_link(key, path, links_file=None):
+    """reject a specific crate file for a track URL. the matcher will not
+    link this track to the rejected file. returns the canonical key."""
+    k = link_key(key)
+    if not k:
+        raise LinkRejected("no track URL to key the link on")
+    with _links_lock:
+        links = load_links(links_file)
+        existing = links.get(k)
+        if isinstance(existing, dict):
+            rejected = list(existing.get('reject', []))
+            if path not in rejected:
+                rejected.append(path)
+            existing['reject'] = rejected
+            links[k] = existing
+        else:
+            links[k] = {'reject': [path]}
+        save_links(links, links_file)
+    return k
 
 
 def _ascii_key(s):

@@ -480,7 +480,10 @@ class TestBuildPlaylistsOrchestration:
     def _unmatched(row):
         return {"row": row, "path": None, "length": 0, "tier": 6}
 
-    def test_apply_writes_m3u8_only_for_playlists_with_matches(self, tmp_path, monkeypatch):
+    def test_apply_writes_m3u8_for_all_playlists_including_zero_match(self, tmp_path, monkeypatch):
+        """M-7: with apply=True, every selected playlist gets a .m3u8 written
+        even when it has zero matches - this clears stale entries from a
+        previous run instead of leaving an outdated file in place."""
         exports, playlists_path, crate = self._fixture_dirs(tmp_path, monkeypatch)
         m3u8_calls = []
         match_map = {"t1": self._matched, "t2": self._unmatched, "t3": self._unmatched}
@@ -489,15 +492,45 @@ class TestBuildPlaylistsOrchestration:
         build_playlists(apply=True, playlists_path=str(playlists_path),
                          archive_path=str(crate), exports_dir=str(exports))
 
-        assert len(m3u8_calls) == 1  # only P1 had a match; P2 had none
-        path, entries, source = m3u8_calls[0]
-        assert path == os.path.join(str(playlists_path), "Playlist One.m3u8")
-        assert [e["track_id"] for e in entries] == ["t1"]
-        assert source == "spotify:P1"
-        assert os.path.exists(path)
+        assert len(m3u8_calls) == 2  # both P1 and P2 get written, even though P2 has zero matches
+        p1_path, p1_entries, p1_source = m3u8_calls[0]
+        assert p1_path == os.path.join(str(playlists_path), "Playlist One.m3u8")
+        assert [e["track_id"] for e in p1_entries] == ["t1"]
+        assert p1_source == "spotify:P1"
+
+        p2_path, p2_entries, p2_source = m3u8_calls[1]
+        assert p2_path == os.path.join(str(playlists_path), "Playlist Two.m3u8")
+        assert p2_entries == []  # zero matches -> empty playlist clears stale entries
+        assert p2_source == "spotify:P2"
 
         unmatched_rows = _read_csv(str(exports / "unmatched.csv"))
         assert {r["track_id"] for r in unmatched_rows} == {"t2", "t3"}
+
+    def test_apply_writes_empty_m3u8_for_zero_match_clears_stale_file(
+        self, tmp_path, monkeypatch
+    ):
+        """M-7: a playlist that previously had a .m3u8 but now has zero matches
+        gets overwritten with an empty file, clearing the stale entries."""
+        exports, playlists_path, crate = self._fixture_dirs(tmp_path, monkeypatch)
+        m3u8_calls = []
+        # P2 has zero matches
+        match_map = {"t1": self._matched, "t2": self._unmatched, "t3": self._unmatched}
+        self._wire_common_fakes(monkeypatch, match_map, m3u8_calls)
+
+        # pre-create a stale P2 playlist with old entries
+        stale_path = playlists_path / "Playlist Two.m3u8"
+        stale_path.write_text("#EXTM3U\n#EXTINF:100,Old Artist - Old Song\nold.mp3\n",
+                              encoding="utf-8")
+
+        build_playlists(apply=True, playlists_path=str(playlists_path),
+                         archive_path=str(crate), exports_dir=str(exports))
+
+        assert len(m3u8_calls) == 2
+        p2_path, p2_entries, _ = m3u8_calls[1]
+        assert p2_path == str(stale_path)
+        assert p2_entries == []
+        # the file was rewritten (write_m3u8 was called, which overwrites)
+        assert os.path.exists(p2_path)
 
     def test_preview_mode_writes_no_m3u8_files(self, tmp_path, monkeypatch):
         exports, playlists_path, crate = self._fixture_dirs(tmp_path, monkeypatch)
@@ -512,7 +545,11 @@ class TestBuildPlaylistsOrchestration:
         assert playlists_path.exists()          # the dir itself is still created...
         assert list(playlists_path.iterdir()) == []  # ...but nothing is written into it
 
-    def test_covers_flag_downloads_cover_only_for_written_playlists(self, tmp_path, monkeypatch):
+    def test_covers_flag_downloads_cover_for_all_written_playlists(
+        self, tmp_path, monkeypatch
+    ):
+        """M-7: with apply=True, every playlist gets a .m3u8 written (even
+        zero-match ones), so cover download runs for all selected playlists."""
         exports, playlists_path, crate = self._fixture_dirs(tmp_path, monkeypatch)
         m3u8_calls = []
         cover_calls = []
@@ -527,8 +564,11 @@ class TestBuildPlaylistsOrchestration:
         build_playlists(apply=True, covers=True, playlists_path=str(playlists_path),
                          archive_path=str(crate), exports_dir=str(exports))
 
-        # P2 never got a .m3u8 (no matches), so it should never get a cover either
-        assert cover_calls == [("FAKE_SP", "P1", os.path.join(str(playlists_path), "Playlist One.jpg"))]
+        # both P1 and P2 get a .m3u8 written now, so both get a cover attempt
+        assert cover_calls == [
+            ("FAKE_SP", "P1", os.path.join(str(playlists_path), "Playlist One.jpg")),
+            ("FAKE_SP", "P2", os.path.join(str(playlists_path), "Playlist Two.jpg")),
+        ]
 
     def test_raises_when_archive_path_does_not_exist(self, tmp_path, monkeypatch):
         exports, playlists_path, _crate = self._fixture_dirs(tmp_path, monkeypatch)

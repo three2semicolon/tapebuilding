@@ -801,7 +801,7 @@ def _process_playlists(
         unmatched_count = len(rows) - len(matched_entries)
         print(f"\n[{i}/{len(selected)}] {name} - {len(matched_entries)}/{len(rows)} matched ({unmatched_count} unmatched)")
 
-        if apply and matched_entries:
+        if apply:
             expected_source = f"{service}:{pid}"
             m3u8_path = os.path.join(playlists_path, safe_name(name) + ".m3u8")
 

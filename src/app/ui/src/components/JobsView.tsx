@@ -6,12 +6,15 @@
 import { useQuery, useState } from '@tanstack/react-query'
 import { api, type Job } from '@/services/api'
 import { useInterval } from '@/utils/useInterval'
+import { useToast } from '@/components/ui/Toast'
 
 interface JobsViewProps {
   onRefresh?: () => void
+  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  toastError?: (message: string, duration?: number) => string
 }
 
-export function JobsView({ onRefresh }: JobsViewProps) {
+export function JobsView({ onRefresh, showToast, toastError }: JobsViewProps) {
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['jobs'],
@@ -53,7 +56,7 @@ export function JobsView({ onRefresh }: JobsViewProps) {
       await api.createJob('download', url, organize ? '1' : '')
       refetch()
     } catch (err) {
-      alert(`Failed to start download: ${err}`)
+      toastError?.(`Failed to start download: ${err}`)
     }
   }
 
@@ -63,7 +66,7 @@ export function JobsView({ onRefresh }: JobsViewProps) {
       setRebuildDb(false)
       refetch()
     } catch (err) {
-      alert(`Failed to start ${jobType}: ${err}`)
+      toastError?.(`Failed to start ${jobType}: ${err}`)
     }
   }
 
@@ -72,7 +75,7 @@ export function JobsView({ onRefresh }: JobsViewProps) {
       await api.syncPlaylists()
       refetch()
     } catch (err) {
-      alert(`Failed to start sync: ${err}`)
+      toastError?.(`Failed to start sync: ${err}`)
     }
   }
 
@@ -81,7 +84,7 @@ export function JobsView({ onRefresh }: JobsViewProps) {
       await api.deleteJob(jobId)
       refetch()
     } catch (err) {
-      alert(`Failed to delete job: ${err}`)
+      toastError?.(`Failed to delete job: ${err}`)
     }
   }
 
