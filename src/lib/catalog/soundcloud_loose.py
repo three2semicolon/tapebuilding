@@ -39,6 +39,7 @@ from .row_access import _row_get, _row_duration_seconds
 # ---- tunables ---------------------------------------------------------
 FUZZY_TITLE_RATIO = 0.86          # tier 8 title similarity (after artist removed)
 FUZZY_ARTIST_RATIO = 0.88         # uploader ~ local artist
+TITLE_SIMILARITY_FLOOR = 0.70     # tier 8: minimum difflib ratio for subseq matches
 MAX_DURATION_DIFF = 15.0          # seconds; only vetoes when BOTH durations known
 TITLE_ONLY_MIN_CHARS = 12         # tier 9: joined title must be at least this long...
 TITLE_ONLY_MIN_TOKENS = 2         # ...AND at least this many words
@@ -569,6 +570,12 @@ class SoundcloudLooseIndex:
         """Score subsequence match: abbreviated name inside the title."""
         if (len(rest) >= 2 and rest[0] == base[0] and rest[-1] == base[-1]
                 and (len(rest) >= 3 or len(' '.join(rest)) >= 10)):
+            rest_str = ' '.join(rest)
+            base_str = ' '.join(base)
+            # title-similarity floor: row text must be reasonably similar
+            # to the local title, not just share first/last words
+            if difflib.SequenceMatcher(None, rest_str, base_str).ratio() < TITLE_SIMILARITY_FLOOR:
+                return
             skipped = _ordered_subset_missing(rest, base)
             if 1 <= skipped <= SUBSEQ_MAX_SKIPPED_WORDS:
                 consider((0.75 - 0.04 * skipped, 8, 'subseq'))

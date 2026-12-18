@@ -294,6 +294,9 @@ def _run_import(job):
     if report:
         job["result"]["staged_folders"] = len(report.get("staged_folders", []))
         job["result"]["merged_folders"] = len(report.get("merged_folders", []))
+    stats = result.get("import_stats") or {}
+    if stats:
+        job["result"]["import_stats"] = stats
     if not result.get("ok"):
         raise RuntimeError("import failed")
     job["log"].append("import complete")

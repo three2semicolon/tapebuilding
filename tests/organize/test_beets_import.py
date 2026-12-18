@@ -118,11 +118,13 @@ class TestRunImportPreimportAutomatic:
         calls = {"album": [], "singles": []}
         monkeypatch.setattr(
             beets_import, "run_album_pass",
-            lambda target, output_dir, dry_run, timid, log=None: calls["album"].append(target) or True,
+            lambda target, output_dir, dry_run, timid, log=None:
+                calls["album"].append(target) or {'ok': True, 'imported': 0, 'skipped': 0, 'as_is': 0},
         )
         monkeypatch.setattr(
             beets_import, "run_singles_pass",
-            lambda input_dir, output_dir, dry_run, log=None: calls["singles"].append(input_dir) or True,
+            lambda input_dir, output_dir, dry_run, log=None:
+                calls["singles"].append(input_dir) or {'ok': True, 'imported': 0, 'skipped': 0, 'as_is': 0},
         )
         monkeypatch.setattr(beets_import, "print_library_stats", lambda *a, **kw: None)
         monkeypatch.setattr(beets_import, "export_library_csv", lambda *a, **kw: None)
@@ -199,8 +201,9 @@ class TestAlbumPassSkippedWhenNothingStaged:
 
         album_calls = []
         monkeypatch.setattr(beets_import, "run_album_pass",
-                             lambda *a, **kw: album_calls.append(a) or True)
-        monkeypatch.setattr(beets_import, "run_singles_pass", lambda *a, **kw: True)
+                             lambda *a, **kw: album_calls.append(a) or {'ok': True, 'imported': 0, 'skipped': 0, 'as_is': 0})
+        monkeypatch.setattr(beets_import, "run_singles_pass",
+                             lambda *a, **kw: {'ok': True, 'imported': 0, 'skipped': 0, 'as_is': 0})
         monkeypatch.setattr(beets_import, "print_library_stats", lambda *a, **kw: None)
         monkeypatch.setattr(beets_import, "export_library_csv", lambda *a, **kw: None)
         monkeypatch.setattr(preimport_module, "stage",

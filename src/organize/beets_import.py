@@ -23,12 +23,34 @@ usage (via organize's cli):
 """
 
 import os
+import re
 import subprocess
 import sys
 import csv
 
 from lib.paths import resolve as resolve_path, config_path
 from lib.tags import EXTENSIONS
+
+# Match beets' import summary line: "N imported, M skipped" or "N imported, M skipped, K as-is"
+_IMPORT_SUMMARY_RE = re.compile(
+    r'(\d+)\s+imported(?:,\s*(\d+)\s+skipped)?(?:,\s*(\d+)\s+as-is)?'
+)
+
+
+def _parse_import_summary(output):
+    """Parse 'N imported, M skipped, K as-is' from beets import output.
+
+    Returns {'imported': int, 'skipped': int, 'as_is': int}.
+    """
+    matches = _IMPORT_SUMMARY_RE.findall(output or '')
+    if not matches:
+        return {'imported': 0, 'skipped': 0, 'as_is': 0}
+    imported, skipped, as_is = matches[-1]
+    return {
+        'imported': int(imported),
+        'skipped': int(skipped) if skipped else 0,
+        'as_is': int(as_is) if as_is else 0,
+    }
 
 
 def _beets_cmd(output_dir, extra_args):
@@ -117,7 +139,8 @@ def run_album_pass(input_dir, output_dir, dry_run=False, timid=False, log=print)
     if result.stdout:
         for line in result.stdout.splitlines():
             log(line)
-    return result.returncode == 0
+    stats = _parse_import_summary(result.stdout)
+    return {'ok': result.returncode == 0, **stats}
 
 
 def run_singles_pass(input_dir, output_dir, dry_run=False, log=print):
@@ -141,7 +164,8 @@ def run_singles_pass(input_dir, output_dir, dry_run=False, log=print):
     if result.stdout:
         for line in result.stdout.splitlines():
             log(line)
-    return result.returncode == 0
+    stats = _parse_import_summary(result.stdout)
+    return {'ok': result.returncode == 0, **stats}
 
 
 def export_library_csv(output_dir, csv_path=None):
@@ -276,11 +300,11 @@ def _run_album_pass_if_needed(target, output_dir, dry_run, timid, log):
         log: callable receiving each output line
 
     Returns:
-        Boolean success status
+        Dict with 'ok' bool and import stats
     """
     if target is None:
         log("\n=== album pass skipped (nothing staged to import) ===")
-        return True  # Skipping counts as success
+        return {'ok': True, 'imported': 0, 'skipped': 0, 'as_is': 0}
 
     return run_album_pass(target, output_dir, dry_run, timid, log=log)
 
@@ -295,7 +319,7 @@ def _run_singles_pass_if_needed(input_dir, output_dir, dry_run, log):
         log: callable receiving each output line
 
     Returns:
-        Boolean success status
+        Dict with 'ok' bool and import stats
     """
     _warn_singles_after_albums(input_dir)
     return run_singles_pass(input_dir, output_dir, dry_run, log=log)
@@ -368,21 +392,39 @@ def run_import(input_dir, output_dir=None, dry_run=False, only_pass=None,
                                  no_preimport, no_merge_existing, verbose, only_pass)
 
     # Determine execution flow based on only_pass parameter
-    success = True
+    imported = 0
+    skipped = 0
+    as_is = 0
+    ok = True
     if only_pass == 'albums':
         target = _album_pass_target(validated_input_dir, preimport_ran, staged_folders)
-        success = _run_album_pass_if_needed(target, resolved_output_dir, dry_run, timid, log)
+        result = _run_album_pass_if_needed(target, resolved_output_dir, dry_run, timid, log)
+        ok = result['ok']
+        imported += result['imported']
+        skipped += result['skipped']
+        as_is += result['as_is']
     elif only_pass == 'singles':
-        success = _run_singles_pass_if_needed(validated_input_dir, resolved_output_dir, dry_run, log)
+        result = _run_singles_pass_if_needed(validated_input_dir, resolved_output_dir, dry_run, log)
+        ok = result['ok']
+        imported += result['imported']
+        skipped += result['skipped']
+        as_is += result['as_is']
     else:
         # Both passes
         target = _album_pass_target(validated_input_dir, preimport_ran, staged_folders)
-        ok1 = _run_album_pass_if_needed(target, resolved_output_dir, dry_run, timid, log)
-        ok2 = _run_singles_pass_if_needed(validated_input_dir, resolved_output_dir, dry_run, log)
-        success = ok1 and ok2
+        r1 = _run_album_pass_if_needed(target, resolved_output_dir, dry_run, timid, log)
+        r2 = _run_singles_pass_if_needed(validated_input_dir, resolved_output_dir, dry_run, log)
+        ok = r1['ok'] and r2['ok']
+        imported += r1['imported'] + r2['imported']
+        skipped += r1['skipped'] + r2['skipped']
+        as_is += r1['as_is'] + r2['as_is']
+
+    import_stats = {'imported': imported, 'skipped': skipped, 'as_is': as_is}
 
     # Handle post-import actions
     _handle_post_import_actions(resolved_output_dir, dry_run, merged_folders)
 
-    # Construct and return final result
-    return _construct_result(success, import_report)
+    # Construct and return final result with import stats
+    result = _construct_result(ok, import_report)
+    result['import_stats'] = import_stats
+    return result

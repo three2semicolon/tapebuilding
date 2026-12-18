@@ -77,6 +77,15 @@ def _row_artist(row):
         if extracted_artist:
             artist = extracted_artist
 
+    # SoundCloud rows: fall back to the uploader field, which the export
+    # carries as the resolved artist name (soundcloud_export.py ~line 309).
+    # This reaches _row_artist_set() and _row_primary() in normalization.py,
+    # giving SoundCloud rows artist evidence in matcher tiers.
+    if not artist and _is_soundcloud_row(row):
+        uploader = _row_get(row, 'uploader', default='') or ''
+        if uploader:
+            artist = uploader
+
     return artist
 
 

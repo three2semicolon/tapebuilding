@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 import yt_dlp
 from lib import config
+from lib.catalog.links import link_key
 from lib.text import normalize_key
 
 # Cache for SoundCloud display names to avoid repeated requests
@@ -295,11 +296,22 @@ def _process_like_entry(entry, profile_url_or_username, cookies_from_browser=Non
         uploader = entry.get('uploader', '')
         url = entry.get('url', '')
 
+        # Duration from flat extraction, if available
+        duration_ms = 0
+        dur = entry.get('duration')
+        if dur:
+            try:
+                duration_ms = int(float(dur)) * 1000
+            except (TypeError, ValueError):
+                duration_ms = 0
+
         # Apply fallback extraction from URL
         name, uploader = _apply_url_fallback(name, uploader, url)
 
         # Fetch metadata for API URLs if needed
-        name, uploader = _fetch_metadata_if_needed(name, uploader, url, cookies_from_browser, cookie_file)
+        name, uploader, meta_duration_ms = _fetch_metadata_if_needed(name, uploader, url, cookies_from_browser, cookie_file)
+        if not duration_ms and meta_duration_ms:
+            duration_ms = meta_duration_ms
 
         # Get artist name
         artist_name = _get_artist_name(entry.get('artist', ''), uploader)
@@ -309,6 +321,7 @@ def _process_like_entry(entry, profile_url_or_username, cookies_from_browser=Non
             'uploader': artist_name,
             'url': url,
             'track_count': 1,  # each like is a single track
+            'duration_ms': duration_ms,
         }
     except Exception as e:
         # Log the error and skip this track
@@ -343,20 +356,30 @@ def _fetch_metadata_if_needed(name, uploader, url, cookies_from_browser=None, co
     or uploader at all), do a full extraction to get the real track title and
     uploader. Applies to both regular SoundCloud URLs and API-v2 track URLs.
     Errors are caught and swallowed so a bad track doesn't fail the whole set.
+
+    Returns (name, uploader, duration_ms) where duration_ms is the track
+    duration in milliseconds from full metadata, or 0 if unavailable.
     """
+    duration_ms = 0
     if url and 'soundcloud.com' in url:
         title_is_slug = _title_looks_like_url_slug(name, url)
         if not name or not uploader or title_is_slug:
             try:
                 meta = _extract_info_full(url, cookies_from_browser, cookie_file)
             except Exception:
-                return name, uploader
+                return name, uploader, duration_ms
             if meta:
                 if not name or title_is_slug:
                     name = meta.get('title', '')
                 if not uploader or title_is_slug:
                     uploader = meta.get('uploader', '')
-    return name, uploader
+                dur = meta.get('duration')
+                if dur:
+                    try:
+                        duration_ms = int(float(dur)) * 1000
+                    except (TypeError, ValueError):
+                        duration_ms = 0
+    return name, uploader, duration_ms
 
 
 def _get_artist_name(artist_field, uploader):
@@ -443,11 +466,22 @@ def _process_set_entry(entry, position, set_url, cookies_from_browser=None, cook
         uploader = entry.get('uploader', '')
         track_url = entry.get('url', '')
 
+        # Duration from flat extraction, if available
+        duration_ms = 0
+        dur = entry.get('duration')
+        if dur:
+            try:
+                duration_ms = int(float(dur)) * 1000
+            except (TypeError, ValueError):
+                duration_ms = 0
+
         # Apply fallback extraction from URL
         title, uploader = _apply_url_fallback(title, uploader, track_url)
 
         # Fetch metadata for API URLs if needed
-        title, uploader = _fetch_metadata_if_needed(title, uploader, track_url, cookies_from_browser, cookie_file)
+        title, uploader, meta_duration_ms = _fetch_metadata_if_needed(title, uploader, track_url, cookies_from_browser, cookie_file)
+        if not duration_ms and meta_duration_ms:
+            duration_ms = meta_duration_ms
 
         # Get artist name
         artist_name = _get_artist_name(entry.get('artist', ''), uploader)
@@ -457,6 +491,7 @@ def _process_set_entry(entry, position, set_url, cookies_from_browser=None, cook
             'uploader': artist_name,
             'track_url': track_url,
             'position': position,
+            'duration_ms': duration_ms,
         }
     except Exception as e:
         # Log the error and skip this track
@@ -766,14 +801,16 @@ def _convert_to_playlist_track(track, playlist_id, playlist_name, track_number=N
     if track_number is None:
         track_number = 0
 
+    track_url = track.get('track_url', '')
+    canonical_url = link_key(track_url) if track_url else ''
     return {
-        'playlist_id': playlist_id,
+        'playlist_id': link_key(playlist_id) if playlist_id else '',
         'playlist_name': playlist_name,
-        'track_id': str(hash(track.get('track_url', '')))[:16],  # Simple hash-based ID
+        'track_id': hashlib.sha256(canonical_url.encode()).hexdigest()[:16] if canonical_url else '',
         'track_name': track.get('title', ''),
         'artist_names': track.get('uploader', ''),
         'album_name': '',  # Not typically available for SoundCloud
-        'duration_ms': 0,  # Unknown
+        'duration_ms': track.get('duration_ms') or 0,  # from yt-dlp metadata when available
         'explicit': False,
         'popularity': 0,  # Unknown
         'added_at': '',  # Unknown
@@ -794,7 +831,7 @@ def _convert_to_playlist_meta(playlist_id, playlist_name, description='',
         dict with keys matching PLAYLIST_META_FIELDS
     """
     return {
-        'id': playlist_id,
+        'id': link_key(playlist_id) if playlist_id else '',
         'name': playlist_name,
         'description': description,
         'owner': owner,
@@ -824,9 +861,14 @@ def create_playlist_format_files(tracks_by_set, export_dir, set_names=None):
         # Use actual set name if available, otherwise fall back to set_id
         playlist_name = set_names.get(set_id, set_id)
 
+        # Canonicalize the set id: drop tracking query/fragment (?si=, ?utm_=...)
+        # so the same set always maps to the same playlist identity across
+        # processes and shares.
+        canonical_set_id = link_key(set_id) if set_id else set_id
+
         # Add to playlist metadata
         playlist_meta_rows.append(_convert_to_playlist_meta(
-            playlist_id=set_id,
+            playlist_id=canonical_set_id,
             playlist_name=playlist_name,
             track_count=len(tracks)
         ))
@@ -835,7 +877,7 @@ def create_playlist_format_files(tracks_by_set, export_dir, set_names=None):
         for i, track in enumerate(tracks):
             playlist_track_rows.append(_convert_to_playlist_track(
                 track=track,
-                playlist_id=set_id,
+                playlist_id=canonical_set_id,
                 playlist_name=playlist_name,
                 track_number=i+1
             ))

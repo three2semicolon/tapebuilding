@@ -18,6 +18,9 @@ from download.soundcloud.soundcloud_export import (
     _soundcloud_track_key,
     _fetch_metadata_if_needed,
     _title_looks_like_url_slug,
+    _convert_to_playlist_meta,
+    _convert_to_playlist_track,
+    create_playlist_format_files,
 )
 
 
@@ -359,9 +362,10 @@ class TestFetchMetadataIfNeeded:
         with mock.patch('download.soundcloud.soundcloud_export._extract_info_full') as mock_full:
             mock_full.return_value = {
                 'title': 'Lost My First Edition Holographic Charizard',
-                'uploader': 'shamana'
+                'uploader': 'shamana',
+                'duration': 245,
             }
-            name, uploader = _fetch_metadata_if_needed(
+            name, uploader, duration_ms = _fetch_metadata_if_needed(
                 'charizard', '',
                 'https://soundcloud.com/shamanabeats/charizard',
                 None, None
@@ -371,10 +375,11 @@ class TestFetchMetadataIfNeeded:
             )
             assert name == 'Lost My First Edition Holographic Charizard'
             assert uploader == 'shamana'
+            assert duration_ms == 245000
 
     def test_does_not_fetch_when_title_is_already_good(self):
         with mock.patch('download.soundcloud.soundcloud_export._extract_info_full') as mock_full:
-            name, uploader = _fetch_metadata_if_needed(
+            name, uploader, duration_ms = _fetch_metadata_if_needed(
                 'Real Track Title', 'Real Artist',
                 'https://soundcloud.com/artist/track',
                 None
@@ -382,28 +387,32 @@ class TestFetchMetadataIfNeeded:
             mock_full.assert_not_called()
             assert name == 'Real Track Title'
             assert uploader == 'Real Artist'
+            assert duration_ms == 0
 
     def test_fetches_when_uploader_missing(self):
         with mock.patch('download.soundcloud.soundcloud_export._extract_info_full') as mock_full:
             mock_full.return_value = {
                 'title': 'Real Track Title',
-                'uploader': 'Real Artist'
+                'uploader': 'Real Artist',
+                'duration': 180,
             }
-            name, uploader = _fetch_metadata_if_needed(
+            name, uploader, duration_ms = _fetch_metadata_if_needed(
                 'Real Track Title', '',
                 'https://soundcloud.com/artist/track',
                 None
             )
             mock_full.assert_called_once()
             assert uploader == 'Real Artist'
+            assert duration_ms == 180000
 
     def test_handles_api_v2_urls(self):
         with mock.patch('download.soundcloud.soundcloud_export._extract_info_full') as mock_full:
             mock_full.return_value = {
                 'title': 'API Track Title',
-                'uploader': 'API Artist'
+                'uploader': 'API Artist',
+                'duration': 300,
             }
-            name, uploader = _fetch_metadata_if_needed(
+            name, uploader, duration_ms = _fetch_metadata_if_needed(
                 '', '',
                 'https://api-v2.soundcloud.com/tracks/12345678',
                 None
@@ -411,10 +420,11 @@ class TestFetchMetadataIfNeeded:
             mock_full.assert_called_once()
             assert name == 'API Track Title'
             assert uploader == 'API Artist'
+            assert duration_ms == 300000
 
     def test_ignores_non_soundcloud_urls(self):
         with mock.patch('download.soundcloud.soundcloud_export._extract_info_full') as mock_full:
-            name, uploader = _fetch_metadata_if_needed(
+            name, uploader, duration_ms = _fetch_metadata_if_needed(
                 'Some Track', 'Some Artist',
                 'https://youtube.com/watch?v=abc',
                 None
@@ -422,3 +432,143 @@ class TestFetchMetadataIfNeeded:
             mock_full.assert_not_called()
             assert name == 'Some Track'
             assert uploader == 'Some Artist'
+            assert duration_ms == 0
+
+
+# --- _convert_to_playlist_meta ---------------------------------------------
+
+class TestConvertToPlaylistMeta:
+    def test_canonicalizes_playlist_id_dropping_tracking_params(self):
+        """A share URL with ?si= / ?utm_= params must be stripped to a stable
+        identity so the same set always maps to the same playlist id."""
+        meta = _convert_to_playlist_meta(
+            playlist_id='https://soundcloud.com/artist/set?si=abc123&utm_source=share',
+            playlist_name='My Set',
+        )
+        assert meta['id'] == 'https://soundcloud.com/artist/set'
+
+    def test_canonicalizes_playlist_id_dropping_fragment(self):
+        meta = _convert_to_playlist_meta(
+            playlist_id='https://soundcloud.com/artist/set#section',
+            playlist_name='My Set',
+        )
+        assert meta['id'] == 'https://soundcloud.com/artist/set'
+
+    def test_empty_playlist_id_stays_empty(self):
+        meta = _convert_to_playlist_meta(
+            playlist_id='',
+            playlist_name='My Set',
+        )
+        assert meta['id'] == ''
+
+
+# --- _convert_to_playlist_track --------------------------------------------
+
+class TestConvertToPlaylistTrack:
+    def test_canonicalizes_playlist_id_dropping_tracking_params(self):
+        track = {'title': 'Song', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track'}
+        result = _convert_to_playlist_track(
+            track=track,
+            playlist_id='https://soundcloud.com/artist/set?si=abc123',
+            playlist_name='My Set',
+        )
+        assert result['playlist_id'] == 'https://soundcloud.com/artist/set'
+
+    def test_track_id_is_deterministic_across_calls(self):
+        """track_id must not depend on Python's per-process hash randomization.
+        The same track URL must always produce the same track_id."""
+        track = {'title': 'Song', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track'}
+        result1 = _convert_to_playlist_track(
+            track=track, playlist_id='https://soundcloud.com/artist/set',
+            playlist_name='My Set', track_number=1,
+        )
+        result2 = _convert_to_playlist_track(
+            track=track, playlist_id='https://soundcloud.com/artist/set',
+            playlist_name='My Set', track_number=1,
+        )
+        assert result1['track_id'] == result2['track_id']
+
+    def test_track_id_differs_for_different_urls(self):
+        track_a = {'title': 'A', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track-a'}
+        track_b = {'title': 'B', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track-b'}
+        result_a = _convert_to_playlist_track(
+            track=track_a, playlist_id='set', playlist_name='My Set', track_number=1,
+        )
+        result_b = _convert_to_playlist_track(
+            track=track_b, playlist_id='set', playlist_name='My Set', track_number=1,
+        )
+        assert result_a['track_id'] != result_b['track_id']
+
+    def test_track_id_canonicalizes_track_url(self):
+        """A track URL with tracking params produces the same track_id as the
+        canonical URL (params stripped)."""
+        track_plain = {'title': 'Song', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track'}
+        track_params = {'title': 'Song', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track?si=xyz'}
+        result_plain = _convert_to_playlist_track(
+            track=track_plain, playlist_id='set', playlist_name='My Set', track_number=1,
+        )
+        result_params = _convert_to_playlist_track(
+            track=track_params, playlist_id='set', playlist_name='My Set', track_number=1,
+        )
+        assert result_plain['track_id'] == result_params['track_id']
+
+    def test_empty_track_url_produces_empty_track_id(self):
+        track = {'title': 'Song', 'uploader': 'Artist', 'track_url': ''}
+        result = _convert_to_playlist_track(
+            track=track, playlist_id='set', playlist_name='My Set', track_number=1,
+        )
+        assert result['track_id'] == ''
+
+
+# --- create_playlist_format_files ------------------------------------------
+
+class TestCreatePlaylistFormatFiles:
+    def test_set_id_canonicalized_in_playlist_meta(self, tmp_path):
+        """create_playlist_format_files must write the canonical (tracking-free)
+        set id into playlists.csv so the same set always has the same identity."""
+        tracks_by_set = {
+            'https://soundcloud.com/artist/set?si=abc123': [
+                {'title': 'Track 1', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track1', 'position': 1},
+            ]
+        }
+        set_names = {'https://soundcloud.com/artist/set?si=abc123': 'My Set'}
+
+        create_playlist_format_files(tracks_by_set, str(tmp_path), set_names)
+
+        csv_path = tmp_path / 'soundcloud' / 'playlists.csv'
+        text = csv_path.read_text(encoding='utf-8-sig')
+        assert 'https://soundcloud.com/artist/set' in text
+        assert 'si=' not in text
+
+    def test_set_id_canonicalized_in_playlist_tracks(self, tmp_path):
+        """playlist_id column in playlist_tracks.csv must be canonical
+        (tracking-free), even when no set name is provided."""
+        tracks_by_set = {
+            'https://soundcloud.com/artist/set?si=abc123': [
+                {'title': 'Track 1', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track1', 'position': 1},
+            ]
+        }
+        create_playlist_format_files(tracks_by_set, str(tmp_path))
+
+        csv_path = tmp_path / 'soundcloud' / 'playlist_tracks.csv'
+        lines = csv_path.read_text(encoding='utf-8-sig').strip().splitlines()
+        # First row after header: playlist_id,playlist_name,...
+        first_row = lines[1]
+        playlist_id = first_row.split(',')[0]
+        assert playlist_id == 'https://soundcloud.com/artist/set'
+
+    def test_track_ids_are_deterministic_across_runs(self, tmp_path):
+        """Two separate calls with the same tracks must produce identical
+        track_ids (not per-process hash randomization)."""
+        tracks_by_set = {
+            'https://soundcloud.com/artist/set': [
+                {'title': 'Track 1', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track1', 'position': 1},
+                {'title': 'Track 2', 'uploader': 'Artist', 'track_url': 'https://soundcloud.com/artist/track2', 'position': 2},
+            ]
+        }
+        create_playlist_format_files(tracks_by_set, str(tmp_path / 'run1'))
+        create_playlist_format_files(tracks_by_set, str(tmp_path / 'run2'))
+
+        run1 = (tmp_path / 'run1' / 'soundcloud' / 'playlist_tracks.csv').read_text(encoding='utf-8-sig')
+        run2 = (tmp_path / 'run2' / 'soundcloud' / 'playlist_tracks.csv').read_text(encoding='utf-8-sig')
+        assert run1 == run2
