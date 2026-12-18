@@ -125,11 +125,13 @@ export const api = {
     jobType: string,
     target: string,
     organize?: string,
+    rebuildDb?: string,
   ) => {
     const qs = new URLSearchParams()
     qs.set('job_type', jobType)
     qs.set('target', target)
     if (organize) qs.set('organize', organize)
+    if (rebuildDb) qs.set('rebuild_db', rebuildDb)
     return request(`/api/jobs?${qs}`, {
       method: 'POST',
     }) as Promise<{ id: string }>
@@ -189,6 +191,8 @@ export const api = {
 
   health: () => request('/api/health') as Promise<{
     ok: boolean; crate: string; playlists: string | null; problems: string[];
+    sync_exclude: SyncExcludeConfig | null; sync_available: boolean;
+    beets_db_stale_since: string | null;
   }>,
 
   // ------------------------------------------------- files
@@ -305,7 +309,7 @@ export interface Job {
   progress: { current: number; total: number; pct: number }
   result: unknown
   error: string | null
-  meta: { target: string; organize: string }
+  meta: { target: string; organize: string; rebuild_db?: string }
   created_at: number
   updated_at: number
 }

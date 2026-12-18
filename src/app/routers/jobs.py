@@ -37,7 +37,7 @@ def _runners():
 
 
 @router.post("/api/jobs")
-def create_job(job_type: str, target: str = "", organize: str = ""):
+def create_job(job_type: str, target: str = "", organize: str = "", rebuild_db: str = ""):
     def _run(job):
         job["progress"] = {"current": 0, "total": 1, "pct": 0}
         job["log"].append(f"starting {job_type} ...")
@@ -54,7 +54,11 @@ def create_job(job_type: str, target: str = "", organize: str = ""):
         job["log"].append("done.")
         job["result"] = {"type": job_type, "target": target}
 
-    job_id = job_store.enqueue(job_type, _run, meta={"target": target, "organize": organize})
+    job_id = job_store.enqueue(job_type, _run, meta={
+        "target": target,
+        "organize": organize,
+        "rebuild_db": rebuild_db,
+    })
     return {"id": job_id}
 
 

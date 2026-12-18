@@ -12,14 +12,13 @@ from urllib.parse import quote
 import os
 
 from app.services.guard import confine, resolve_in
-from app.services.library_index import LibraryIndex
+from app.services.journaled import journaled_move, journaled_tag
+from app.services.library_index import default_index as _lib_index
 from app.services.membership import build_index
 from lib.paths import archive_path, path_key, strict_crate_root
-from lib.tags import read_cover, read_tags, safe_move, write_tag
+from lib.tags import read_cover, read_tags
 
 router = APIRouter()
-
-_lib_index = LibraryIndex()
 
 
 def _add_url(rows):
@@ -137,14 +136,16 @@ def library_update(path: str, fields: dict):
     if candidate is None:
         return JSONResponse({"error": "not found"}, status_code=404)
     try:
-        changed = write_tag(candidate, raise_errors=True, **fields)
+        status = journaled_tag(root, candidate, **fields)
     except Exception as exc:
         return JSONResponse({"error": f"tag write failed: {exc}"}, status_code=500)
     # patch the in-memory index so the next listing reflects the edit
     entry = _lib_index.by_path(candidate)
-    if entry is not None:
-        entry.update(read_tags(candidate) or {})
-    return {"ok": True, "changed": changed}
+    if entry is not None and status == "done":
+        updated = read_tags(candidate)
+        if updated:
+            entry.update(updated)
+    return {"ok": True, "changed": status == "done"}
 
 
 @router.post("/api/library/move")
@@ -156,13 +157,7 @@ def library_move(src: str, dst: str):
     actual_dst = confine(root, dst)
     if actual_dst is None:
         return JSONResponse({"error": "destination outside crate"}, status_code=400)
-    actual = safe_move(actual_src, actual_dst)
-    # patch the in-memory index so the moved file keeps its entry
-    entry = _lib_index.by_path(actual_src)
-    if entry is not None:
-        entry["path"] = actual
-        entry["_path_key"] = path_key(actual)
-        # re-key the by_path index so lookups by the new path resolve
-        _lib_index._by_path.pop(path_key(actual_src), None)
-        _lib_index._by_path[path_key(actual)] = entry
-    return {"ok": True, "actual": actual}
+    final, status = journaled_move(root, actual_src, actual_dst)
+    if status != "done":
+        return JSONResponse({"error": "move failed"}, status_code=500)
+    return {"ok": True, "actual": final}

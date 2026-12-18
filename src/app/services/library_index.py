@@ -145,3 +145,8 @@ class LibraryIndex:
         """return the entry dict for a crate path, or None."""
         _, by_path, _, _ = self._snapshot()
         return by_path.get(path_key(path))
+
+
+# shared default instance - the library router and journaled service both
+# use this so a move/tag patch is visible to all callers
+default_index = LibraryIndex()

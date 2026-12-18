@@ -14,25 +14,23 @@ from lib.paths import path_key
 
 
 def _stub_tags(monkeypatch, entries, write_ok=True):
-    """stub read_tags/write_tag on the router module and seed the scan cache."""
+    """stub read_tags/journaled_tag on the router module and seed the scan cache."""
     monkeypatch.setattr(
         library_module,
         "read_tags",
-        lambda path: next((dict(e) for e in entries if e["path"] == path), None),
+        lambda path: next((dict(e) for e in entries if path_key(e["path"]) == path_key(path)), None),
     )
 
-    def _write_tag(path, raise_errors=False, **fields):
+    def _journaled_tag(crate, path, **fields):
         for e in entries:
-            if e["path"] == path:
-                if not write_ok and raise_errors:
+            if path_key(e["path"]) == path_key(path):
+                if not write_ok:
                     raise OSError("tag write boom")
                 e.update(fields)
-                return write_ok
-        if raise_errors:
-            raise FileNotFoundError(path)
-        return False
+                return "done"
+        return "failed"
 
-    monkeypatch.setattr(library_module, "write_tag", _write_tag)
+    monkeypatch.setattr(library_module, "journaled_tag", _journaled_tag)
 
 
 def _seed_index(entries):

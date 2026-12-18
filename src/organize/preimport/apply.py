@@ -11,6 +11,8 @@ from lib.tags import scan_audio
 from organize.cleanup import group_files
 from organize.journal import Journal
 
+from app.services.journaled import replay_playlist_moves
+
 from .plan import build_plan, index_existing_albums
 
 
@@ -52,6 +54,8 @@ def _apply(staged_moves, merged_moves, dup_moves, tag_writes, album_tag_writes,
         _apply_duplicate_moves(dup_moves, moved, quarantined, crate, j)
         _handle_tags(no_tag_write, tag_writes, album_tag_writes, moved, quarantined, j)
     print(f"journal: {j.path}  (run {j.run_id}; revert with `organize undo`)")
+
+    replay_playlist_moves(crate)
 
 
 def _apply_stage_and_merged_moves(staged_moves, merged_moves, moved, j):

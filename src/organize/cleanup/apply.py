@@ -14,6 +14,7 @@ import os
 import sys
 import time
 import uuid
+import datetime
 
 from lib.tags import (
     canonical_albumartist,
@@ -26,10 +27,44 @@ from lib import config
 
 from organize.journal import Journal, journal_path
 
+from app.services.journaled import replay_playlist_moves
+
 from .common import resolve_crate
 from .grouping import build_plan, group_files
 
 DB_BACKUPS_KEPT = 5
+
+BEETS_DB_STALE_FILE = '.beets_db_stale_since'
+
+
+def _stale_state_path(crate):
+    return os.path.join(crate, BEETS_DB_STALE_FILE)
+
+
+def mark_beets_db_stale(crate):
+    """Record that beets.db is stale (after a cleanup/organize without rebuild)."""
+    try:
+        with open(_stale_state_path(crate), 'w', encoding='utf-8') as f:
+            f.write(datetime.datetime.now().isoformat())
+    except OSError:
+        pass  # never let staleness tracking break a cleanup run
+
+
+def clear_beets_db_stale(crate):
+    """Clear the staleness marker (after a successful beets.db rebuild)."""
+    try:
+        os.remove(_stale_state_path(crate))
+    except OSError:
+        pass
+
+
+def get_beets_db_stale_since(crate):
+    """Return the ISO timestamp when beets.db became stale, or None if fresh."""
+    try:
+        with open(_stale_state_path(crate), 'r', encoding='utf-8') as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
 
 
 def prune_empty_dirs(crate):
@@ -513,6 +548,8 @@ def _apply_phase(crate, apply, no_tag_write, tag_writes, album_tag_writes,
             tags_written += _apply_tag_writes(j, 'album', album_tag_writes,
                                               quarantined, moved)
 
+    replay_playlist_moves(crate)
+
     return {
         'moves_done': moves_done,
         'moves_failed': moves_failed,
@@ -591,6 +628,9 @@ def _final_reporting(crate, apply, no_tag_write, tag_writes, album_tag_writes,
 
     if rebuild_db_flag:
         rebuild_db(crate, config_path())
+        clear_beets_db_stale(crate)
+    elif apply:
+        mark_beets_db_stale(crate)
 
     return result
 

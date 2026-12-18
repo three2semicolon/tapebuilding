@@ -276,6 +276,74 @@ def _handle_end_record(info, record):
     info['ok'] = record.get('ok')
 
 
+def iter_done_moves(crate, offset=0):
+    """-> (moves, new_offset)
+
+    Read the journal from ``offset`` bytes, returning every ``done`` move
+    record from runs that have no ``undone`` record, plus the byte offset
+    just past the last complete line read (so a caller can resume by
+    passing ``new_offset`` back as ``offset`` on the next call).
+
+    Skips runs that carry an ``undone`` record. Backs off to the last
+    newline if the final line is torn (process killed mid-write).
+
+    Reuses :func:`journal_path`.
+    """
+    path = journal_path(crate)
+    if not os.path.exists(path):
+        return [], 0
+
+    file_size = os.path.getsize(path)
+    if offset >= file_size:
+        return [], file_size
+
+    # Find all run IDs that have been undone. An `undone` record is
+    # appended after the run it reverses, so we scan the whole journal
+    # once to build the skip set.
+    undone_runs = set()
+    with open(path, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if rec.get('t') == 'undone':
+                undone_runs.add(rec.get('of'))
+
+    # Read from `offset` to EOF, collecting done moves from live runs.
+    moves = []
+    new_offset = offset
+    with open(path, 'rb') as f:
+        f.seek(offset)
+        data = f.read()
+
+    chunks = data.split(b'\n')
+    if data.endswith(b'\n'):
+        # Every chunk up to the trailing b'' is a complete line.
+        complete_chunks = chunks[:-1]
+    else:
+        # The final chunk is a torn write (no trailing newline); skip it.
+        complete_chunks = chunks[:-1]
+
+    for chunk in complete_chunks:
+        new_offset += len(chunk) + 1  # +1 for the \n
+        line = chunk.decode('utf-8', errors='replace').strip()
+        if not line:
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # torn line inside the scanned region; skip it
+        if rec.get('t') == 'move' and rec.get('st') == 'done':
+            if rec.get('run') not in undone_runs:
+                moves.append(rec)
+
+    return moves, new_offset
+
+
 def _run_ops(crate, run_id):
     """ops for one run, in journal order, with in-flight (planned, never
     resolved) ops flagged."""
@@ -342,13 +410,19 @@ def undo_run(crate, run_id=None, apply=False, write_fn=None):
 
 
 def _get_run_id(crate, run_id):
-    """Get the run ID to process, defaulting to the most recent un-undone run."""
+    """Get the run ID to process, defaulting to the most recent un-undone run.
+
+    Bare undo (no run_id) skips ``app-*`` label runs (small per-request app
+    ops like move/tag) so a plain ``organize undo`` reverts the last cleanup
+    or import instead of the last tag edit.
+    """
     runs = [r for r in list_runs(crate) if not r['undone']]
     if run_id is None:
-        if not runs:
-            print('nothing to undo - no un-undone runs in the journal.')
+        non_app = [r for r in runs if not r.get('label', '').startswith('app-')]
+        if not non_app:
+            print('nothing to undo - no un-undone non-app runs in the journal.')
             return None
-        run_id = runs[-1]['run']
+        run_id = non_app[-1]['run']
     return run_id
 
 

@@ -234,7 +234,9 @@ def _run_sync(job):
 def _run_cleanup(job):
     from organize.cleanup.apply import run_cleanup
     job["log"].append("running organize cleanup ...")
-    run_cleanup(crate=strict_crate_root(), apply=True, verbose=True)
+    rebuild_db = job.get("meta", {}).get("rebuild_db", "") == "1"
+    run_cleanup(crate=strict_crate_root(), apply=True, verbose=True,
+                rebuild_db_flag=rebuild_db)
     job["log"].append("cleanup complete.")
     after_job("cleanup")
 
@@ -304,6 +306,7 @@ def _run_organize(job):
     from organize.cleanup.apply import run_cleanup
     crate = strict_crate_root()
     job["log"].append("running organize cleanup ...")
-    run_cleanup(crate=crate, apply=True, verbose=True)
+    rebuild_db = job.get("meta", {}).get("rebuild_db", "") == "1"
+    run_cleanup(crate=crate, apply=True, verbose=True, rebuild_db_flag=rebuild_db)
     job["log"].append("cleanup complete.")
     after_job("organize")

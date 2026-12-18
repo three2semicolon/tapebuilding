@@ -23,6 +23,11 @@ from organize.cleanup import (
     resolve_crate,
     run_cleanup,
 )
+from organize.cleanup.apply import (
+    clear_beets_db_stale,
+    get_beets_db_stale_since,
+    mark_beets_db_stale,
+)
 from lib.tags import read_tags, scan_audio
 
 
@@ -184,6 +189,63 @@ class TestRunCleanupResult:
         assert 'quarantined' in result
         assert result['moves_done'] >= 0
         assert result['moves_failed'] == 0
+
+
+class TestBeetsDbStaleness:
+    def test_stale_file_created_when_cleanup_applies_without_rebuild(
+        self, tmp_path, make_tagged_file
+    ):
+        make_tagged_file(filename="crate/albums/Nova - Nightfall/01.mp3",
+                          artist="Nova", albumartist="Nova", album="Nightfall",
+                          title="One", track=1)
+        crate = str(tmp_path / "crate")
+
+        run_cleanup(crate=crate, apply=True, rebuild_db_flag=False)
+
+        assert get_beets_db_stale_since(crate) is not None
+
+    def test_stale_file_cleared_when_rebuild_db(self, tmp_path, make_tagged_file):
+        make_tagged_file(filename="crate/albums/Nova - Nightfall/01.mp3",
+                          artist="Nova", albumartist="Nova", album="Nightfall",
+                          title="One", track=1)
+        crate = str(tmp_path / "crate")
+
+        run_cleanup(crate=crate, apply=True, rebuild_db_flag=False)
+        assert get_beets_db_stale_since(crate) is not None
+
+        run_cleanup(crate=crate, apply=True, rebuild_db_flag=True)
+        assert get_beets_db_stale_since(crate) is None
+
+    def test_no_stale_file_when_dry_run(self, tmp_path, make_tagged_file):
+        make_tagged_file(filename="crate/albums/Nova - Nightfall/01.mp3",
+                          artist="Nova", albumartist="Nova", album="Nightfall",
+                          title="One", track=1)
+        crate = str(tmp_path / "crate")
+
+        run_cleanup(crate=crate, apply=False, rebuild_db_flag=False)
+
+        assert get_beets_db_stale_since(crate) is None
+
+    def test_mark_and_clear_roundtrip(self, tmp_path):
+        crate = str(tmp_path / "crate")
+        os.makedirs(crate, exist_ok=True)
+
+        assert get_beets_db_stale_since(crate) is None
+
+        mark_beets_db_stale(crate)
+        since = get_beets_db_stale_since(crate)
+        assert since is not None
+
+        clear_beets_db_stale(crate)
+        assert get_beets_db_stale_since(crate) is None
+
+    def test_clear_nonexistent_stale_file_is_noop(self, tmp_path):
+        crate = str(tmp_path / "crate")
+        os.makedirs(crate, exist_ok=True)
+
+        # should not raise
+        clear_beets_db_stale(crate)
+        assert get_beets_db_stale_since(crate) is None
 
 
 class TestPruneEmptyDirs:

@@ -38,6 +38,7 @@ from app.runners import (  # noqa: F401
 )
 from lib.exclusion import build_exclude_tokens, load_exclude_names
 from lib.paths import archive_path, playlists_path, strict_crate_root
+from organize.cleanup.apply import get_beets_db_stale_since
 
 logger = logging.getLogger("tapedeck.app")
 
@@ -226,6 +227,7 @@ def health():
         "problems": problems,
         "sync_exclude": sync_exclude,
         "sync_available": bool(os.getenv("SPOTIFY_SP_DC")),
+        "beets_db_stale_since": get_beets_db_stale_since(crate) if crate else None,
     }
 
 

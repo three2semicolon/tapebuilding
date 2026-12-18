@@ -18,8 +18,15 @@ export function JobsView({ onRefresh }: JobsViewProps) {
     queryFn: api.listJobs,
   })
 
+  const { data: health } = useQuery({
+    queryKey: ['health'],
+    queryFn: api.health,
+    refetchInterval: 5000,
+  })
+
   const [toast, setToast] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null)
   const [expandedJob, setExpandedJob] = useState<string | null>(null)
+  const [rebuildDb, setRebuildDb] = useState(false)
 
   const jobs: Job[] = data?.jobs ?? []
 
@@ -47,6 +54,16 @@ export function JobsView({ onRefresh }: JobsViewProps) {
       refetch()
     } catch (err) {
       alert(`Failed to start download: ${err}`)
+    }
+  }
+
+  const handleCreateCleanup = async (jobType: 'cleanup' | 'organize') => {
+    try {
+      await api.createJob(jobType, '', '', rebuildDb ? '1' : '')
+      setRebuildDb(false)
+      refetch()
+    } catch (err) {
+      alert(`Failed to start ${jobType}: ${err}`)
     }
   }
 
@@ -84,6 +101,8 @@ export function JobsView({ onRefresh }: JobsViewProps) {
     )
   }
 
+  const staleSince = health?.beets_db_stale_since
+
   return (
     <div className="app">
       {toast && (
@@ -110,6 +129,22 @@ export function JobsView({ onRefresh }: JobsViewProps) {
       <div className="page-header">
         <h2>jobs</h2>
         <div className="page-actions">
+          {staleSince && (
+            <span
+              style={{
+                display: 'inline-block',
+                padding: '2px 8px',
+                fontSize: 11,
+                background: '#fff3cd',
+                color: '#856404',
+                border: '1px solid #ffeeba',
+                borderRadius: 12,
+                marginRight: 8,
+              }}
+            >
+              beets.db stale since {new Date(staleSince).toLocaleTimeString()}
+            </span>
+          )}
           <button className="btn secondary" onClick={() => refetch()}>
             refresh
           </button>
@@ -143,6 +178,35 @@ export function JobsView({ onRefresh }: JobsViewProps) {
           >
             download
           </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h3>cleanup / organize</h3>
+        <div className="download-form">
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+            <input
+              type="checkbox"
+              id="cleanup-rebuild-db"
+              checked={rebuildDb}
+              onChange={(e) => setRebuildDb(e.target.checked)}
+            />
+            rebuild beets.db after
+          </label>
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button
+              className="btn secondary"
+              onClick={() => handleCreateCleanup('cleanup')}
+            >
+              cleanup
+            </button>
+            <button
+              className="btn secondary"
+              onClick={() => handleCreateCleanup('organize')}
+            >
+              organize
+            </button>
+          </div>
         </div>
       </div>
 

@@ -5,7 +5,9 @@ import json
 import os
 import shutil
 
-from organize.journal import Journal, journal_path, list_runs, undo_run
+from organize.journal import (
+    Journal, journal_path, list_runs, iter_done_moves, undo_run,
+)
 
 
 class FakeTags:
@@ -238,3 +240,106 @@ class TestMoveRetry:
             raise AssertionError('should re-raise non-transient errors')
         st = [r['st'] for r in _lines(tmp_path) if r['t'] == 'move']
         assert st == ['planned', 'failed']
+
+
+def _append_move(journal_path_str, run_id, op, st, src, dst):
+    with open(journal_path_str, 'a', encoding='utf-8') as f:
+        f.write(json.dumps({'t': 'move', 'run': run_id, 'op': op,
+                            'st': st, 'src': src, 'dst': dst}) + '\n')
+
+
+def _append_undone(journal_path_str, of_run_id):
+    with open(journal_path_str, 'a', encoding='utf-8') as f:
+        f.write(json.dumps({'t': 'undone', 'run': 'undo-x',
+                            'of': of_run_id}) + '\n')
+
+
+def test_iter_done_moves_returns_done_moves(tmp_path):
+    p = journal_path(str(tmp_path))
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'t': 'run', 'run': 'R1', 'label': 'cleanup',
+                            'ts': 't', 'crate': str(tmp_path)}) + '\n')
+    _append_move(p, 'R1', 1, 'planned', 'a.mp3', 'b.mp3')
+    _append_move(p, 'R1', 1, 'done', 'a.mp3', 'b.mp3')
+    _append_move(p, 'R1', 2, 'done', 'c.mp3', 'd.mp3')
+    moves, new_offset = iter_done_moves(str(tmp_path), offset=0)
+    assert len(moves) == 2
+    assert moves[0] == {'t': 'move', 'run': 'R1', 'op': 1, 'st': 'done',
+                        'src': 'a.mp3', 'dst': 'b.mp3'}
+    assert moves[1] == {'t': 'move', 'run': 'R1', 'op': 2, 'st': 'done',
+                        'src': 'c.mp3', 'dst': 'd.mp3'}
+    assert new_offset == os.path.getsize(p)
+
+
+def test_iter_done_moves_skips_undone_run(tmp_path):
+    p = journal_path(str(tmp_path))
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'t': 'run', 'run': 'R1', 'label': 'cleanup',
+                            'ts': 't', 'crate': str(tmp_path)}) + '\n')
+    _append_move(p, 'R1', 1, 'done', 'a.mp3', 'b.mp3')
+    _append_move(p, 'R1', 2, 'done', 'c.mp3', 'd.mp3')
+    _append_undone(p, 'R1')
+    moves, _ = iter_done_moves(str(tmp_path), offset=0)
+    assert moves == []
+
+
+def test_iter_done_moves_skips_failed_and_planned(tmp_path):
+    p = journal_path(str(tmp_path))
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'t': 'run', 'run': 'R1', 'label': 'cleanup',
+                            'ts': 't', 'crate': str(tmp_path)}) + '\n')
+    _append_move(p, 'R1', 1, 'planned', 'a.mp3', 'b.mp3')
+    _append_move(p, 'R1', 2, 'failed', 'c.mp3', 'd.mp3')
+    _append_move(p, 'R1', 3, 'done', 'e.mp3', 'f.mp3')
+    moves, _ = iter_done_moves(str(tmp_path), offset=0)
+    assert len(moves) == 1
+    assert moves[0]['src'] == 'e.mp3'
+    assert moves[0]['dst'] == 'f.mp3'
+
+
+def test_iter_done_moves_respects_offset(tmp_path):
+    p = journal_path(str(tmp_path))
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'t': 'run', 'run': 'R1', 'label': 'cleanup',
+                            'ts': 't', 'crate': str(tmp_path)}) + '\n')
+    _append_move(p, 'R1', 1, 'done', 'a.mp3', 'b.mp3')
+    first_size = os.path.getsize(p)
+    _append_move(p, 'R1', 2, 'done', 'c.mp3', 'd.mp3')
+
+    moves, new_offset = iter_done_moves(str(tmp_path), offset=first_size)
+    assert len(moves) == 1
+    assert moves[0]['src'] == 'c.mp3'
+    assert new_offset == os.path.getsize(p)
+
+
+def test_iter_done_moves_backs_off_torn_final_line(tmp_path):
+    p = journal_path(str(tmp_path))
+    with open(p, 'wb') as f:
+        f.write(json.dumps({'t': 'run', 'run': 'R1', 'label': 'c',
+                            'ts': 't', 'crate': str(tmp_path)}).encode() + b'\n')
+        f.write(json.dumps({'t': 'move', 'run': 'R1', 'op': 1, 'st': 'done',
+                            'src': 'a.mp3', 'dst': 'b.mp3'}).encode() + b'\n')
+        f.write(b'{"t": "move", "run": "R1", "op"')  # torn, no newline
+
+    moves, new_offset = iter_done_moves(str(tmp_path), offset=0)
+    assert len(moves) == 1
+    assert moves[0]['src'] == 'a.mp3'
+    # new_offset should be at the last newline, not past the torn bytes
+    assert new_offset < os.path.getsize(p)
+
+
+def test_iter_done_moves_empty_file(tmp_path):
+    moves, new_offset = iter_done_moves(str(tmp_path), offset=0)
+    assert moves == []
+    assert new_offset == 0
+
+
+def test_iter_done_moves_offset_at_end(tmp_path):
+    p = journal_path(str(tmp_path))
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'t': 'run', 'run': 'R1', 'label': 'c',
+                            'ts': 't', 'crate': str(tmp_path)}) + '\n')
+    size = os.path.getsize(p)
+    moves, new_offset = iter_done_moves(str(tmp_path), offset=size)
+    assert moves == []
+    assert new_offset == size
