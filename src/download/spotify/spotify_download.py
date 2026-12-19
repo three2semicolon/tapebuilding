@@ -215,6 +215,26 @@ def _resolve_urls_and_metadata(url_file, urls, manual, pre_skip_existing, verbos
     return urls, url_count, metadata
 
 
+def _check_cookie_file(cookie_file, cookies_from_browser):
+    """Resolve and sanity-check the cookies.txt handed to spotdl/yt-dlp.
+
+    yt-dlp silently runs with NO cookies when the cookiefile path doesn't
+    exist (typo, relative path from another cwd, the .env.example placeholder),
+    which looks exactly like "cookies aren't being passed". So say which file
+    is in use, and warn loudly when it isn't usable."""
+    if cookies_from_browser or not cookie_file:
+        return cookie_file
+    resolved = os.path.abspath(os.path.expanduser(cookie_file))
+    if not os.path.isfile(resolved):
+        print(f"warning: cookies file not found: {resolved} - yt-dlp will run WITHOUT cookies")
+        return None
+    if os.path.getsize(resolved) == 0:
+        print(f"warning: cookies file is empty: {resolved} - yt-dlp will run WITHOUT cookies")
+    else:
+        print(f"using cookies file: {resolved}")
+    return resolved
+
+
 def download_spotify(
     url_file=None,
     urls=None,
@@ -245,6 +265,7 @@ def download_spotify(
         else cookie_file
     )
     retries = apply_if_default(retries, config.DOWNLOAD_RETRIES, 3)
+    cookie_file = _check_cookie_file(cookie_file, cookies_from_browser)
 
     if verbose:
         source = "single url" if urls is not None else (url_file or "<default manifest>")
@@ -392,18 +413,19 @@ def _build_spotdl_command(
         cmd.append("--overwrite")
     if skip_existing:
         cmd.append("--skip-existing")
-    yt_dlp_extra_args = (
-        '--user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/127.0 Safari/537.36" '
-        '--referer "https://music.youtube.com/"'
-    )
+    # No forced --user-agent/--referer by default: googlevideo URLs are bound to
+    # the client yt-dlp used to fetch them, and a spoofed (old) Chrome UA is a
+    # common cause of 403s. Opt in via DOWNLOAD_YTDLP_ARGS if you really need it.
+    yt_dlp_extra_args = (config.DOWNLOAD_YTDLP_ARGS or "").strip()
     if cookies_from_browser:
-        yt_dlp_extra_args += f' --cookies-from-browser {cookies_from_browser}'
+        yt_dlp_extra_args = f"{yt_dlp_extra_args} --cookies-from-browser {cookies_from_browser}".strip()
     elif cookie_file:
         cmd.extend(["--cookie-file", cookie_file])
     cmd.append("--lyrics")
     log_level = "DEBUG" if debug else "INFO"
-    cmd.extend(["--log-level", log_level, "--print-errors", "--yt-dlp-args", yt_dlp_extra_args])
+    cmd.extend(["--log-level", log_level, "--print-errors"])
+    if yt_dlp_extra_args:
+        cmd.extend(["--yt-dlp-args", yt_dlp_extra_args])
     resolved_ffmpeg = ffmpeg_path()
     if resolved_ffmpeg:
         cmd.extend(["--ffmpeg", resolved_ffmpeg])

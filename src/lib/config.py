@@ -80,6 +80,8 @@ _SETTINGS = {
     "DOWNLOAD_PRE_SKIP_EXISTING": (_as_bool, None),
     "DOWNLOAD_COOKIES_FILE": (None, None),
     "DOWNLOAD_RETRIES": (_as_int, None),
+    # extra raw args for spotdl's --yt-dlp-args (opt-in; e.g. '--user-agent "..."'). Unset = yt-dlp defaults.
+    "DOWNLOAD_YTDLP_ARGS": (None, None),
     # server (uvicorn bind) - HOST/PORT env, reload opt-in via RELOAD=1
     "HOST": (None, "127.0.0.1"),
     "PORT": (_as_int, 8000),

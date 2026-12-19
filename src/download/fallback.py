@@ -452,7 +452,7 @@ def process_fallback(
         print(f"  Marked {len(fallback_lost)} URL(s) as lost (added to lost-songs.csv, removed from unmatched.csv).")
     elif fallback_skipped:
         print(f"  Skipped fallback for {len(fallback_skipped)} URL(s) in batch.")
-    else:
+    elif not fallback_failed:
         print("  All URLs in batch succeeded via fallback.")
 
     # For return value, combine failed and skipped URLs as "failed" to maintain
