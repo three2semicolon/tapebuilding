@@ -25,10 +25,21 @@ import {
 import { closestCenter } from '@dnd-kit/core'
 import { SortableContext, useSortable } from '@dnd-kit/sortable'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { type LibraryRow, type PlaylistEntry } from '@/services/api'
 import { Icon } from './ui/Icon'
 import { MoreVertical } from 'lucide-react'
+import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
+import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
+import { MenuCallbacks, MenuItems } from './TrackMenu'
+
+const ContextMenu = ContextMenuPrimitive.Root
+const ContextMenuTrigger = ContextMenuPrimitive.Trigger
+const ContextMenuContent = ContextMenuPrimitive.Content
+
+const DropdownMenuRoot = DropdownMenuPrimitive.Root
+const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
+const DropdownMenuContent = DropdownMenuPrimitive.Content
 
 type TrackRow = LibraryRow | PlaylistEntry
 
@@ -38,7 +49,12 @@ interface TrackTableProps {
   selected?: string[]
   onRowClick?: (track: TrackRow) => void
   onSelectionChange?: (paths: string[]) => void
-  onContextMenu?: (track: TrackRow, x: number, y: number) => void
+  /** Menu content (e.g. `<TrackMenu ... />`) rendered inside the context menu. */
+  contextMenu?: ReactNode
+  /** Menu action handlers shared by the right-click context menu and per-row `...` button. */
+  menuActions?: MenuCallbacks
+  /** Playlist name scoping the menu (null in library views). */
+  playlist?: string | null
   /** Called when a drag reorder completes: (fromIndex, toIndex). */
   onReorder?: (fromIndex: number, toIndex: number) => void
   rowHeight?: number
@@ -73,7 +89,12 @@ function rowKey(track: TrackRow): string {
 
 /** Crate-relative path of a track, for matching against `playingCrateRel`. */
 function crateRelOf(track: TrackRow): string | null {
-  return 'rel' in track ? track.rel ?? null : track.path ?? null
+  return track.crate_rel ?? track.rel ?? track.path ?? null
+}
+
+/** Crate-relative path usable for cover-art URLs (never an absolute path). */
+function coverRelOf(track: TrackRow): string | null {
+  return track.crate_rel ?? track.rel ?? null
 }
 
 export function TrackTable({
@@ -81,7 +102,9 @@ export function TrackTable({
   selected: selectedProp,
   onRowClick,
   onSelectionChange,
-  onContextMenu,
+  contextMenu,
+  menuActions,
+  playlist = null,
   onReorder,
   rowHeight = 32,
   overscan = 10,
@@ -93,12 +116,16 @@ export function TrackTable({
   const parentRef = useRef<HTMLDivElement>(null)
   const [internalSelected, setInternalSelected] = useState<Set<string>>(new Set())
   const anchorIndexRef = useRef<number | null>(null)
+  const isDraggingRef = useRef(false)
+  const scrollAnimationRef = useRef<number | null>(null)
 
   // Controlled selection: use prop if provided, otherwise internal state.
   const selectedSet = useMemo(
     () => (selectedProp ? new Set(selectedProp) : internalSelected),
     [selectedProp, internalSelected]
   )
+
+  const selectedPaths = useMemo(() => Array.from(selectedSet), [selectedSet])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { distance: 6 }),
@@ -159,14 +186,6 @@ export function TrackTable({
     [tracks, selectedSet, handleSelectionChange, onRowClick]
   )
 
-  const handleContextMenu = useCallback(
-    (e: React.MouseEvent, index: number) => {
-      e.preventDefault()
-      onContextMenu?.(tracks[index], e.clientX, e.clientY)
-    },
-    [tracks, onContextMenu]
-  )
-
   const handleDragEnd = (event: DragEndEventType) => {
     if (!onReorder) return
     const { active, over } = event
@@ -180,14 +199,57 @@ export function TrackTable({
     }
   }
 
+  const handleDragStart = () => {
+    isDraggingRef.current = true
+  }
+
+  const handleDragEndEvent = () => {
+    isDraggingRef.current = false
+    if (scrollAnimationRef.current != null) {
+      cancelAnimationFrame(scrollAnimationRef.current)
+      scrollAnimationRef.current = null
+    }
+  }
+
+  // Autoscroll: when dragging near the top/bottom edge of the scroll container,
+  // keep scrolling the container so the user can drag past the visible area.
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isDraggingRef.current || !parentRef.current) return
+
+      const rect = parentRef.current.getBoundingClientRect()
+      const threshold = 40
+      const speed = 15
+
+      if (e.clientY > rect.bottom - threshold) {
+        parentRef.current.scrollTop += speed
+      } else if (e.clientY < rect.top + threshold) {
+        parentRef.current.scrollTop -= speed
+      }
+    }
+
+    window.addEventListener('mousemove', handleMouseMove)
+    return () => window.removeEventListener('mousemove', handleMouseMove)
+  }, [])
+
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-      <div
-        ref={parentRef}
-        className="table-wrap"
-        style={{ height: '100%', overflow: 'auto', position: 'relative' }}
-      >
-        {/* Sticky header */}
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragStart={handleDragStart}
+      onDragEnd={(event) => {
+        handleDragEnd(event)
+        handleDragEndEvent()
+      }}
+    >
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div
+            ref={parentRef}
+            className="table-wrap"
+            style={{ height: '100%', overflow: 'auto', position: 'relative' }}
+          >
+            {/* Sticky header */}
         <div
           style={{
             display: 'grid',
@@ -228,9 +290,12 @@ export function TrackTable({
                   virtualItem={item}
                   isSelected={isSelected(track)}
                   isPlaying={playingCrateRel != null && crateRelOf(track) === playingCrateRel}
+                  selectedPaths={selectedPaths}
+                  playlist={playlist}
+                  menuActions={menuActions}
                   onClick={(e) => handleRowClick(e, item.index, track)}
                   onRowClick={onRowClick}
-                  onContextMenu={(e) => handleContextMenu(e, item.index)}
+                  onSelectionChange={handleSelectionChange}
                   showPlaylistColumn={showPlaylistColumn}
                   memberships={membership?.[track.path ?? ''] ?? []}
                   disabled={disabled}
@@ -242,7 +307,10 @@ export function TrackTable({
 
         {/* DragOverlay at the DndContext level, outside the scroll container */}
         {onReorder && <DragOverlay />}
-      </div>
+          </div>
+        </ContextMenuTrigger>
+        {contextMenu}
+      </ContextMenu>
     </DndContext>
   )
 }
@@ -253,9 +321,12 @@ interface SortableTrackRowProps {
   virtualItem: { start: number; size: number }
   isSelected: boolean
   isPlaying: boolean
+  selectedPaths: string[]
+  playlist: string | null
+  menuActions?: MenuCallbacks
   onClick: (e: React.MouseEvent) => void
   onRowClick?: (track: TrackRow) => void
-  onContextMenu: (e: React.MouseEvent) => void
+  onSelectionChange?: (paths: string[]) => void
   showPlaylistColumn: boolean
   memberships: string[]
   disabled: boolean
@@ -267,9 +338,12 @@ function SortableTrackRow({
   virtualItem,
   onClick,
   onRowClick,
-  onContextMenu,
+  onSelectionChange,
   isSelected,
   isPlaying,
+  selectedPaths,
+  playlist,
+  menuActions,
   showPlaylistColumn,
   memberships,
   disabled,
@@ -311,9 +385,14 @@ function SortableTrackRow({
     onClick(e)
   }
 
-  const handleContextMenu = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('a')) return
-    onContextMenu(e)
+  const handlePointerDownCapture = (e: React.PointerEvent) => {
+    // Right-click on an unselected row: select just that row before the menu opens,
+    // so the context menu acts on that row (Spotify-style).
+    if (e.button !== 2) return
+    const p = track.path || ''
+    if (p && !isSelected && onSelectionChange) {
+      onSelectionChange([p])
+    }
   }
 
   const handleTitleClick = (e: React.MouseEvent) => {
@@ -334,7 +413,7 @@ function SortableTrackRow({
       style={style}
       className={`track-row${isPlaying ? ' playing' : ''}${isSelected ? ' selected' : ''}`}
       onClick={handleRowClick}
-      onContextMenu={handleContextMenu}
+      onPointerDownCapture={handlePointerDownCapture}
     >
       {/* drag handle cell — only this cell initiates a drag */}
       <div className="cell drag-handle" {...attributes} {...listeners} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -342,7 +421,19 @@ function SortableTrackRow({
       </div>
       <div className="cell track-index">{index + 1}</div>
       <div className="cell track-cover">
-        <div className="cover-thumb" />
+        {coverRelOf(track) ? (
+          <img
+            className="cover-img"
+            src={`/api/library/cover?path=${encodeURIComponent(coverRelOf(track)!)}`}
+            alt=""
+            width={40}
+            height={40}
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <div className="cover-thumb" />
+        )}
       </div>
       <div className="cell track-info">
         <a
@@ -371,6 +462,40 @@ function SortableTrackRow({
         {memberships.length > 0 ? memberships.join(', ') : '–'}
       </div>
       <div className="cell track-duration numeric">{durationStr}</div>
+      {/* hover `...` button — opens the same menu content via DropdownMenu */}
+      {menuActions && (
+        <div className="row-menu-wrap">
+          <DropdownMenuRoot>
+            <DropdownMenuTrigger asChild>
+              <button
+                className="row-menu-btn"
+                aria-label="More options"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  const p = track.path || ''
+                  // Select just this row if it isn't already part of the selection,
+                  // so the menu acts on this row (Spotify-style).
+                  if (p && !selectedPaths.includes(p) && onSelectionChange) {
+                    onSelectionChange([p])
+                  }
+                }}
+              >
+                <MoreVertical size={12} strokeWidth={2} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="track-menu" collisionPadding>
+              <MenuItems
+                P={DropdownMenuPrimitive}
+                selectedPaths={selectedPaths}
+                playlist={playlist}
+                playlists={[]}
+                trackMembership={membership ? { [track.path ?? '']: memberships } : {}}
+                {...menuActions}
+              />
+            </DropdownMenuContent>
+          </DropdownMenuRoot>
+        </div>
+      )}
     </div>
   )
 }

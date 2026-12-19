@@ -5,33 +5,55 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type LibraryParams, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
 import { usePlayerStore } from '@/store/usePlayerStore'
+import { ToastShowOptions } from '@/components/ui/Toast'
 import {
   useSelectedPaths,
   useSelectionStore,
 } from '@/store/useSelectionStore'
 
 interface LibraryViewProps {
-  initialFilter?: { artist?: string; album?: string }
-  onFilterApplied?: () => void
-  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  showToast?: (message: string, opts?: ToastShowOptions) => string
   toastError?: (message: string, duration?: number) => string
   confirm?: (title: string, message?: string, opts?: { confirmLabel?: string; cancelLabel?: string }) => Promise<boolean>
   prompt?: (title: string, message?: string, defaultValue?: string) => Promise<string | null>
 }
 
 export function LibraryView({
-  initialFilter,
-  onFilterApplied,
   showToast,
   toastError,
   confirm,
   prompt,
 }: LibraryViewProps) {
+  const navigate = useNavigate()
+  const routeParams = useParams<{ name?: string; id?: string }>()
+  const [searchParams] = useSearchParams()
+
+  // Artist/album filter can arrive either as route params
+  // (`/artist/:name`, `/album/:id`) or as search params (`/library?artist=&album=`).
+  // On /album/:id the id is a composite "albumartist|album" key (URL-encoded per
+  // segment); on /artist/:name the name is the artist filter.
+  const isAlbumRoute = routeParams.id != null && routeParams.name == null
+  const isArtistRoute = routeParams.name != null && routeParams.id == null
+
+  let urlArtist = ''
+  let urlAlbum = ''
+  if (isArtistRoute) {
+    urlArtist = routeParams.name
+  } else if (isAlbumRoute) {
+    const [encodedArtist, encodedAlbum] = routeParams.id.split('|', 2)
+    urlArtist = encodedArtist != null ? decodeURIComponent(encodedArtist) : ''
+    urlAlbum = encodedAlbum != null ? decodeURIComponent(encodedAlbum) : ''
+  } else {
+    urlArtist = searchParams.get('artist') ?? ''
+    urlAlbum = searchParams.get('album') ?? ''
+  }
+
   const [params, setParams] = useState<LibraryParams>({
     sort: 'artist',
     dir: 'asc',
@@ -39,10 +61,8 @@ export function LibraryView({
     limit: 100,
   })
   const [query, setQuery] = useState('')
-  const [artistFilter, setArtistFilter] = useState(
-    initialFilter?.artist ?? ''
-  )
-  const [albumFilter, setAlbumFilter] = useState(initialFilter?.album ?? '')
+  const [artistFilter, setArtistFilter] = useState(urlArtist)
+  const [albumFilter, setAlbumFilter] = useState(urlAlbum)
   const [playlistFilter, setPlaylistFilter] = useState('')
   const [advanced, setAdvanced] = useState(false)
 
@@ -50,28 +70,9 @@ export function LibraryView({
   // immediately so typing never remounts the input; the committed copy is what
   // the library query watches.
   const [committedQuery, setCommittedQuery] = useState('')
-  const [committedArtist, setCommittedArtist] = useState(
-    initialFilter?.artist ?? ''
-  )
-  const [committedAlbum, setCommittedAlbum] = useState(
-    initialFilter?.album ?? ''
-  )
+  const [committedArtist, setCommittedArtist] = useState(urlArtist)
+  const [committedAlbum, setCommittedAlbum] = useState(urlAlbum)
   const [committedPlaylist, setCommittedPlaylist] = useState('')
-
-  // Right-click context menu state
-  const [contextMenu, setContextMenu] = useState<{
-    x: number
-    y: number
-  } | null>(null)
-
-  // Apply initial filter on mount (e.g. navigating from an artist/album link)
-  useEffect(() => {
-    if (initialFilter && (initialFilter.artist || initialFilter.album)) {
-      setArtistFilter(initialFilter.artist ?? '')
-      setAlbumFilter(initialFilter.album ?? '')
-      onFilterApplied?.()
-    }
-  }, [initialFilter, onFilterApplied])
 
   const queryInputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -235,15 +236,6 @@ export function LibraryView({
     }
   }
 
-  // --- right-click context menu --------------------------------------------
-  const handleContextMenu = (_track: LibraryRow, x: number, y: number) => {
-    setContextMenu({ x, y })
-  }
-
-  const handleCloseMenu = () => {
-    setContextMenu(null)
-  }
-
   const handleAddToPlaylist = useCallback(
     async (_paths: string[], playlistName: string) => {
       const paths = _paths.filter(Boolean)
@@ -280,6 +272,55 @@ export function LibraryView({
     setEditTagsPath(null)
     setEditTagsTrack(null)
   }, [queryClient])
+
+  // Shared menu action handlers used by both the right-click context menu
+  // (TrackMenu) and the per-row hover `...` button (DropdownMenu).
+  const menuActions = {
+    onAddToPlaylist: handleAddToPlaylist,
+    onRemoveFromPlaylist: () => {},
+    onCopy: handleCopy,
+    onCut: handleCut,
+    onPasteAfter: handlePasteAfter,
+    onPasteEnd: handlePasteEnd,
+    onMoveToTop: () => {},
+    onMoveToBottom: () => {},
+    onCopyBotUrl: () => {
+      const urls = tracks
+        .filter((t) => selectedPaths.has(t.path) && t.url)
+        .map((t) => t.url)
+        .filter(Boolean)
+      if (urls.length > 0) {
+        navigator.clipboard.writeText(urls.join('\n'))
+      }
+    },
+    onCopyPath: () => {
+      const paths = tracks
+        .filter((t) => selectedPaths.has(t.path) && t.path)
+        .map((t) => t.path)
+        .filter(Boolean)
+      navigator.clipboard.writeText(paths.join('\n'))
+    },
+    onGoToArtist: (artist: string) => {
+      if (!artist) return
+      navigate(`/artist/${encodeURIComponent(artist)}`)
+    },
+    onGoToAlbum: (_artist: string, album: string) => {
+      if (!album) return
+      navigate(`/library?album=${encodeURIComponent(album)}`)
+    },
+    onEditTags: (paths: string[]) => {
+      const track = tracks.find((t) => t.path && selectedPaths.has(t.path))
+      if (!track?.path) return
+      setEditTagsPath(track.path)
+      setEditTagsTrack({ artist: track.artist, album: track.album, title: track.title })
+    },
+    onDownload: handleDownload,
+    onLinkToFile: () => {
+      toastError?.('Link to file not yet available in library view.')
+    },
+    onDetach: () => {},
+    onReattach: () => {},
+  }
 
   if (error) {
     return (
@@ -450,10 +491,20 @@ export function LibraryView({
             setSelection(paths)
             setPlaylistContext(paths.length > 0 ? null : null)
           }}
-          onContextMenu={handleContextMenu}
+          contextMenu={
+            <TrackMenu
+              {...menuActions}
+              selectedPaths={Array.from(selectedPaths)}
+              playlist={null}
+              playlists={playlistNames}
+              trackMembership={membership}
+            />
+          }
           showPlaylistColumn={true}
           membership={membership}
           playingCrateRel={playingCrateRel}
+          playlist={null}
+          menuActions={menuActions}
         />
         {tracks.length === 0 && (
           <div className="muted" style={{ textAlign: 'center', padding: 20, marginTop: 10 }}>
@@ -467,57 +518,6 @@ export function LibraryView({
           showing {tracks.length} of {total} tracks
         </div>
       )}
-
-      {/* track menu - actions on the current selection */}
-      <TrackMenu
-        open={contextMenu != null}
-        onOpenChange={handleCloseMenu}
-        x={contextMenu?.x ?? 0}
-        y={contextMenu?.y ?? 0}
-        selectedPaths={Array.from(selectedPaths)}
-        playlist={null}
-        playlists={playlistNames}
-        trackMembership={membership}
-        onAddToPlaylist={handleAddToPlaylist}
-        onRemoveFromPlaylist={() => {}}
-        onCopy={handleCopy}
-        onCut={handleCut}
-        onPasteAfter={handlePasteAfter}
-        onPasteEnd={handlePasteEnd}
-        onMoveToTop={() => {}}
-        onMoveToBottom={() => {}}
-        onCopyBotUrl={() => {
-          const urls = tracks
-            .filter((t) => selectedPaths.has(t.path) && t.url)
-            .map((t) => t.url)
-            .filter(Boolean)
-          if (urls.length > 0) {
-            navigator.clipboard.writeText(urls.join('\n'))
-          }
-        }}
-        onCopyPath={() => {
-          const paths = tracks
-            .filter((t) => selectedPaths.has(t.path) && t.path)
-            .map((t) => t.path)
-            .filter(Boolean)
-          navigator.clipboard.writeText(paths.join('\n'))
-        }}
-        onGoToArtist={(_artist) => {}}
-        onGoToAlbum={(_artist, _album) => {}}
-        onEditTags={(paths) => {
-          const track = tracks.find((t) => t.path && selectedPaths.has(t.path))
-          if (!track?.path) return
-          setEditTagsPath(track.path)
-          setEditTagsTrack({ artist: track.artist, album: track.album, title: track.title })
-        }}
-        onRelink={() => {}}
-        onDownload={handleDownload}
-        onLinkToFile={() => {
-          toastError?.('Link to file not yet available in library view.')
-        }}
-        onDetach={() => {}}
-        onReattach={() => {}}
-      />
 
       {/* tag editor dialog */}
       {editTagsPath && editTagsTrack && (

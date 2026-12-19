@@ -2,26 +2,26 @@
  * Sidebar - left navigation with playlist list.
  * 48 px rows with source icons; `+` creates "New playlist" immediately and
  * navigates to it in rename mode; `...` menu per playlist for undo/relink/rename/delete/detach.
+ * Folders are rendered from `GET /api/folders`: collapsible folder rows, playlists
+ * nested inside folders, and any playlist not in the tree ("unfiled") at top level.
  */
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Playlist } from '@/services/api'
+import { useNavigate, useLocation } from 'react-router-dom'
+import { api, type Playlist, type FolderNode, type PlaylistNode } from '@/services/api'
 import { SourceBadge } from './ui/SourceBadge'
 import { Icon } from './ui/Icon'
-import { MoreHorizontal, Plus, Library, Play, Clock, Trash2, RotateCcw, Link, RefreshCw } from 'lucide-react'
+import { MoreHorizontal, Plus, Library, Play, Clock, Folder, FolderOpen, ChevronRight, ChevronDown } from 'lucide-react'
+import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface SidebarProps {
-  view: 'library' | 'playlists' | 'detail' | 'jobs' | 'download'
   playlists: Playlist[]
-  selectedPlaylist: string | null
-  onViewChange: (view: 'library' | 'playlists' | 'detail' | 'jobs' | 'download') => void
-  onSelectPlaylist: (name: string) => void
   onCreatePlaylist: (name: string) => Promise<void>
-  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  showToast?: (message: string, opts?: ToastShowOptions) => string
   toastError?: (message: string, duration?: number) => string
   confirm?: (title: string, message?: string, opts?: { confirmLabel?: string; cancelLabel?: string }) => Promise<boolean>
-  prompt?: (title: string, message: string, defaultValue?: string) => Promise<string | null>
+  prompt?: (title: string, message?: string, defaultValue?: string) => Promise<string | null>
 }
 
 const NAV_ITEMS: { id: 'library' | 'playlists' | 'jobs' | 'download'; label: string; icon: React.ComponentType<any> }[] = [
@@ -32,23 +32,34 @@ const NAV_ITEMS: { id: 'library' | 'playlists' | 'jobs' | 'download'; label: str
 ]
 
 export function Sidebar({
-  view,
   playlists,
-  selectedPlaylist,
-  onViewChange,
-  onSelectPlaylist,
   onCreatePlaylist,
   showToast,
   toastError,
   confirm,
   prompt,
 }: SidebarProps) {
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  const { data: foldersData } = useQuery({
+    queryKey: ['folders'],
+    queryFn: api.getFolders,
+  })
+  const folders: FolderNode[] = (foldersData?.folders ?? [])
+
   const [menuPlaylist, setMenuPlaylist] = useState<Playlist | null>(null)
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
+  // folder id -> collapsed. persisted only in memory for now; the tree's
+  // `collapsed` field can be written back via PUT /api/folders later.
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+
+  const isNavActive = (id: string) => location.pathname === `/${id}`
+  const isPlaylistActive = (name: string) => location.pathname === `/playlist/${encodeURIComponent(name)}`
 
   const handleNavClick = (id: 'library' | 'playlists' | 'jobs' | 'download') => {
     setMenuPlaylist(null)
-    onViewChange(id)
+    navigate(`/${id}`)
   }
 
   // Find a unique "New playlist N" name not already taken.
@@ -157,6 +168,114 @@ export function Sidebar({
     return 'Local'
   }
 
+  // Playlist meta keyed by display name (filename minus .m3u8).
+  const byName = useMemo(
+    () => new Map(playlists.map((p) => [p.name, p])),
+    [playlists]
+  )
+
+  const playlistFor = useCallback(
+    (node: PlaylistNode): Playlist | undefined => {
+      return byName.get(node.name)
+    },
+    [byName]
+  )
+
+  // Names referenced anywhere in the folder tree, so we can surface unfiled
+  // playlists (on disk but not in the tree) at the top level.
+  const treeNames = useMemo(() => {
+    const names = new Set<string>()
+    const walk = (nodes: (FolderNode | PlaylistNode)[]) => {
+      for (const n of nodes) {
+        if (n.type === 'playlist') names.add(n.name)
+        else if (n.children) walk(n.children)
+      }
+    }
+    walk(folders)
+    return names
+  }, [folders])
+
+  const unfiled = useMemo(
+    () => playlists.filter((p) => !treeNames.has(p.name)),
+    [playlists, treeNames]
+  )
+
+  const toggleFolder = useCallback((id: string) => {
+    setCollapsed((s) => {
+      const next = new Set(s)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
+  const renderNode = (node: FolderNode | PlaylistNode, depth: number) => {
+    if (node.type === 'playlist') {
+      const pl = playlistFor(node)
+      if (!pl) return null
+      const isSelected = isPlaylistActive(pl.name)
+      return (
+        <div
+          key={pl.name}
+          className={`playlist-row ${isSelected ? 'selected' : ''}`}
+          style={{ paddingLeft: 24 + depth * 14 }}
+          onClick={() => {
+            setMenuPlaylist(null)
+            navigate(`/playlist/${encodeURIComponent(pl.name)}`)
+          }}
+        >
+          <div className="playlist-row-content">
+            <SourceBadge source={pl.kind} size={12} />
+            <div className="playlist-row-name" title={pl.name}>
+              {pl.name}
+            </div>
+            <span className="playlist-row-count">
+              {pl.count} track{pl.count !== 1 ? 's' : ''}
+            </span>
+          </div>
+          <div className="playlist-row-actions">
+            <button
+              className="btn small ghost"
+              onClick={(e) => {
+                e.stopPropagation()
+                setMenuPlaylist(pl)
+                setMenuPos({ x: e.currentTarget.getBoundingClientRect().left, y: e.currentTarget.getBoundingClientRect().top })
+              }}
+            >
+              <Icon as={MoreHorizontal} size={14} />
+            </button>
+          </div>
+        </div>
+      )
+    }
+
+    const isCollapsed = collapsed.has(node.id)
+    const visibleChildren = isCollapsed ? [] : (node.children ?? [])
+    return (
+      <div key={node.id} className="folder-row">
+        <button
+          className="btn small ghost folder-toggle"
+          onClick={(e) => {
+            e.stopPropagation()
+            toggleFolder(node.id)
+          }}
+        >
+          <Icon as={isCollapsed ? ChevronRight : ChevronDown} size={12} />
+        </button>
+        <div className="folder-row-content">
+          <Icon as={isCollapsed ? Folder : FolderOpen} size={14} />
+          <div className="playlist-row-name" title={node.name}>
+            {node.name}
+          </div>
+          <span className="playlist-row-count muted">
+            {visibleChildren.length}
+          </span>
+        </div>
+        {visibleChildren.map((child) => renderNode(child, depth + 1))}
+      </div>
+    )
+  }
+
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
@@ -168,7 +287,7 @@ export function Sidebar({
         {NAV_ITEMS.map((item) => (
           <button
             key={item.id}
-            className={`sidebar-nav-btn ${view === item.id ? 'active' : ''}`}
+            className={`sidebar-nav-btn ${isNavActive(item.id) ? 'active' : ''}`}
             onClick={() => handleNavClick(item.id)}
           >
             <Icon as={item.icon} size={14} />
@@ -189,13 +308,17 @@ export function Sidebar({
           </button>
         </div>
         <div className="playlists-list">
-          {playlists.map((pl) => {
-            const isSelected = selectedPlaylist === pl.name
+          {/* Unfiled playlists (not in any folder) at top level. */}
+          {unfiled.map((pl) => {
+            const isSelected = isPlaylistActive(pl.name)
             return (
               <div
                 key={pl.name}
                 className={`playlist-row ${isSelected ? 'selected' : ''}`}
-                onClick={() => onSelectPlaylist(pl.name)}
+                onClick={() => {
+                  setMenuPlaylist(null)
+                  navigate(`/playlist/${encodeURIComponent(pl.name)}`)
+                }}
               >
                 <div className="playlist-row-content">
                   <SourceBadge source={pl.kind} size={12} />
@@ -221,7 +344,11 @@ export function Sidebar({
               </div>
             )
           })}
-          {playlists.length === 0 && (
+
+          {/* Folder tree. */}
+          {folders.map((folder) => renderNode(folder, 0))}
+
+          {unfiled.length === 0 && folders.length === 0 && playlists.length === 0 && (
             <div className="muted" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 12 }}>
               no playlists yet. create one above.
             </div>

@@ -7,10 +7,11 @@ import { useQuery, useState } from '@tanstack/react-query'
 import { api, type Job } from '@/services/api'
 import { useInterval } from '@/utils/useInterval'
 import { useToast } from '@/components/ui/Toast'
+import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface JobsViewProps {
   onRefresh?: () => void
-  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  showToast?: (message: string, opts?: ToastShowOptions) => string
   toastError?: (message: string, duration?: number) => string
 }
 

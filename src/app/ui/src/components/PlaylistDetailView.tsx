@@ -6,6 +6,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useSelectedPaths, useSelectionStore } from '@/store/useSelectionStore'
 import {
   api,
@@ -18,32 +19,29 @@ import { SourceBadge } from './ui/SourceBadge'
 import { TrackMenu } from './TrackMenu'
 import { AudioPlayer } from './AudioPlayer'
 import { TagEditorDialog } from './TagEditorDialog'
+import { MultiSelectBar } from './MultiSelectBar'
 import { usePlayerStore } from '@/store/usePlayerStore'
+import { ToastShowOptions } from '@/components/ui/Toast'
 
 interface PlaylistDetailViewProps {
-  name: string
-  onBack: () => void
   onGoToArtist?: (artist: string) => void
   onGoToAlbum?: (artist: string, album: string) => void
-  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  showToast?: (message: string, opts?: ToastShowOptions) => string
   toastError?: (message: string, duration?: number) => string
   confirm?: (title: string, message?: string, opts?: { confirmLabel?: string; cancelLabel?: string }) => Promise<boolean>
   prompt?: (title: string, message?: string, defaultValue?: string) => Promise<string | null>
-  /** When true, the view opens already in rename mode (used after creating a new playlist). */
-  startEditing?: boolean
 }
 
 export function PlaylistDetailView({
-  name,
-  onBack,
   onGoToArtist,
   onGoToAlbum,
   showToast,
   toastError,
   confirm,
   prompt,
-  startEditing = false,
 }: PlaylistDetailViewProps) {
+  const navigate = useNavigate()
+  const { name } = useParams<{ name: string }>()
   const queryClient = useQueryClient()
   const selectedPaths = useSelectedPaths()
   const setSelection = useSelectionStore((s) => s.setSelection)
@@ -52,7 +50,7 @@ export function PlaylistDetailView({
   const setClipboard = useSelectionStore((s) => s.setClipboard)
 
   const etagRef = useRef<string | null>(null)
-  const [isEditing, setIsEditing] = useState(startEditing)
+  const [isEditing, setIsEditing] = useState(false)
   const [editName, setEditName] = useState(name)
 
   // Tag editor dialog state (edits one track at a time)
@@ -61,12 +59,6 @@ export function PlaylistDetailView({
     artist: string
     album: string
     title: string
-  } | null>(null)
-
-  // Right-click context menu state
-  const [contextMenu, setContextMenu] = useState<{
-    x: number
-    y: number
   } | null>(null)
 
   const { data: detail, isLoading, error, refetch } = useQuery({
@@ -116,26 +108,61 @@ export function PlaylistDetailView({
 
   // --- mutate helpers -----------------------------------------------------
   const applyOps = useCallback(
-    async (ops: Op[]) => {
-      if (!playlist) return
+    async (ops: Op[]): Promise<boolean> => {
+      if (!playlist) return false
       try {
         const res = await api.applyOps(name, ops, etagRef.current ?? undefined)
         etagRef.current = res.etag
         queryClient.invalidateQueries({ queryKey: ['playlist', name] })
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
+        return true
       } catch (err) {
         toastError?.(`Failed to apply ops: ${err}`)
+        return false
       }
     },
-    [name, playlist, queryClient]
+    [name, playlist, queryClient, toastError]
   )
 
-  const handleRemove = useCallback(() => {
+  // Undo the last snapshot for a playlist, then refresh. Used both by the
+  // explicit undo button and by the "Undo" action on mutation toasts.
+  const doUndo = useCallback(
+    async (playlistName: string) => {
+      try {
+        await api.undoPlaylist(playlistName)
+        if (playlistName === name) etagRef.current = null
+        queryClient.invalidateQueries({ queryKey: ['playlist', playlistName] })
+        queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      } catch (err) {
+        toastError?.(`Undo failed: ${err}`)
+      }
+    },
+    [name, queryClient, toastError]
+  )
+
+  /** Show a success toast with an "Undo" action that reverts the last mutation. */
+  const showUndoToast = useCallback(
+    (playlistName: string, message: string) => {
+      showToast?.(
+        message,
+        {
+          type: 'success',
+          duration: 7000,
+          action: { label: 'Undo', onAction: () => void doUndo(playlistName) },
+        }
+      )
+    },
+    [showToast, doUndo]
+  )
+
+  const handleRemove = useCallback(async () => {
     const ids = selectedEntryPaths.map((e) => e.id).filter((id): id is number => id != null)
     if (ids.length === 0) return
-    applyOps([{ op: 'remove', ids }])
+    const ok = await applyOps([{ op: 'remove', ids }])
+    if (!ok) return
     handleClearSelection()
-  }, [selectedEntryPaths, applyOps, handleClearSelection])
+    showUndoToast(name, `Removed ${ids.length} track(s)`)
+  }, [selectedEntryPaths, applyOps, handleClearSelection, showUndoToast, name])
 
   const handleReorder = useCallback(
     async (fromIndex: number, toIndex: number) => {
@@ -161,6 +188,7 @@ export function PlaylistDetailView({
         etagRef.current = undefined // force refetch to get fresh etag
         queryClient.invalidateQueries({ queryKey: ['playlist', name] })
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
+        showUndoToast(name, 'Reordered tracks')
       } catch (err) {
         // Rollback optimistic update on conflict or any failure.
         queryClient.setQueryData<PlaylistDetail>(['playlist', name], previous)
@@ -171,32 +199,29 @@ export function PlaylistDetailView({
     [playlist, name, queryClient, toastError, handleClearSelection]
   )
 
-  const handleMoveToTop = useCallback(() => {
+  const handleMoveToTop = useCallback(async () => {
     const ids = selectedEntryPaths.map((e) => e.id).filter((id): id is number => id != null)
     if (ids.length === 0) return
-    applyOps([{ op: 'move', ids, to: 0 }])
+    const ok = await applyOps([{ op: 'move', ids, to: 0 }])
+    if (!ok) return
     handleClearSelection()
-  }, [selectedEntryPaths, applyOps, handleClearSelection])
+    showUndoToast(name, 'Moved to top')
+  }, [selectedEntryPaths, applyOps, handleClearSelection, showUndoToast, name])
 
-  const handleMoveToBottom = useCallback(() => {
+  const handleMoveToBottom = useCallback(async () => {
     const ids = selectedEntryPaths.map((e) => e.id).filter((id): id is number => id != null)
     if (ids.length === 0) return
     const len = playlist?.entries.length ?? 0
     // `to` is the final index of the first moved item: len - n puts the block at the bottom.
-    applyOps([{ op: 'move', ids, to: Math.max(0, len - ids.length) }])
+    const ok = await applyOps([{ op: 'move', ids, to: Math.max(0, len - ids.length) }])
+    if (!ok) return
     handleClearSelection()
-  }, [selectedEntryPaths, playlist?.entries.length, applyOps, handleClearSelection])
+    showUndoToast(name, 'Moved to bottom')
+  }, [selectedEntryPaths, playlist?.entries.length, applyOps, handleClearSelection, showUndoToast, name])
 
   const handleUndo = useCallback(async () => {
-    try {
-      await api.undoPlaylist(name)
-      etagRef.current = null
-      queryClient.invalidateQueries({ queryKey: ['playlist', name] })
-      queryClient.invalidateQueries({ queryKey: ['playlists'] })
-    } catch (err) {
-      toastError?.(`Undo failed: ${err}`)
-    }
-  }, [name, queryClient])
+    await doUndo(name)
+  }, [doUndo])
 
   const handleDetach = useCallback(async () => {
     try {
@@ -204,10 +229,11 @@ export function PlaylistDetailView({
       etagRef.current = null
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      showUndoToast(name, 'Detached from Spotify')
     } catch (err) {
       toastError?.(`Detach failed: ${err}`)
     }
-  }, [name, queryClient])
+  }, [name, queryClient, showUndoToast, toastError])
 
   const handleReattach = useCallback(async (mode: 'merge' | 'replace') => {
     try {
@@ -215,10 +241,11 @@ export function PlaylistDetailView({
       etagRef.current = null
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      showUndoToast(name, `Reattached (${mode})`)
     } catch (err) {
       toastError?.(`Reattach failed: ${err}`)
     }
-  }, [name, queryClient])
+  }, [name, queryClient, showUndoToast, toastError])
 
   const handleRefresh = useCallback(async () => {
     try {
@@ -271,11 +298,11 @@ export function PlaylistDetailView({
       await api.deletePlaylist(name)
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
       showToast?.(`Playlist "${name}" deleted`, { type: 'success' })
-      onBack()
+      navigate('/library')
     } catch (err) {
       toastError?.(`Delete failed: ${err}`)
     }
-  }, [name, queryClient, onBack, confirm, showToast, toastError])
+  }, [name, queryClient, navigate, confirm, showToast, toastError])
 
   const handleRenameSave = useCallback(async () => {
     if (!editName.trim() || editName === name) {
@@ -286,11 +313,12 @@ export function PlaylistDetailView({
       await api.renamePlaylist(name, editName.trim())
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      showUndoToast(name, `Renamed to "${editName.trim()}"`)
     } catch (err) {
       toastError?.(`Rename failed: ${err}`)
     }
     setIsEditing(false)
-  }, [name, editName, queryClient])
+  }, [name, editName, queryClient, showUndoToast, toastError])
 
   const handleAddToPlaylist = useCallback(
     async (_paths: string[], playlistName: string) => {
@@ -316,12 +344,12 @@ export function PlaylistDetailView({
       try {
         await api.applyOps(playlistName, [{ op: 'add', paths }])
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
-        showToast?.(`Added ${paths.length} track(s) to "${playlistName}"`, { type: 'success' })
+        showUndoToast(playlistName, `Added ${paths.length} track(s) to "${playlistName}"`)
       } catch (err) {
         toastError?.(`Failed to add to playlist: ${err}`)
       }
     },
-    [selectedEntryPaths, playlist?.entries, queryClient, showToast, toastError, prompt]
+    [selectedEntryPaths, playlist?.entries, queryClient, showToast, showUndoToast, toastError, prompt, name]
   )
 
   const handleCopy = useCallback(() => {
@@ -335,7 +363,7 @@ export function PlaylistDetailView({
     setClipboard(tracks)
   }, [selectedEntryPaths, setClipboard])
 
-  const handleCut = useCallback(() => {
+  const handleCut = useCallback(async () => {
     const tracks = selectedEntryPaths.map((e) => ({
       path: e.path!,
       artist: e.artist,
@@ -346,38 +374,32 @@ export function PlaylistDetailView({
     setClipboard(tracks)
     const ids = selectedEntryPaths.map((e) => e.id).filter((id): id is number => id != null)
     if (ids.length === 0) return
-    applyOps([{ op: 'remove', ids }])
+    const ok = await applyOps([{ op: 'remove', ids }])
+    if (!ok) return
     handleClearSelection()
-  }, [selectedEntryPaths, setClipboard, applyOps, handleClearSelection])
+    showUndoToast(name, `Cut ${ids.length} track(s)`)
+  }, [selectedEntryPaths, setClipboard, applyOps, handleClearSelection, showUndoToast, name])
 
   const handlePasteAfter = useCallback(
-    (_paths: string[], anchorPath: string) => {
+    async (_paths: string[], anchorPath: string) => {
       if (clipboard.length === 0) return
       const paths = clipboard.map((t) => t.path).filter(Boolean)
       const anchorIndex = playlist?.entries.findIndex((e) => e.path === anchorPath)
       const at = anchorIndex >= 0 ? anchorIndex + 1 : undefined
-      try {
-        void api.applyOps(name, [{ op: 'add', paths, ...(at !== undefined ? { at } : {}) }])
-        queryClient.invalidateQueries({ queryKey: ['playlist', name] })
-        queryClient.invalidateQueries({ queryKey: ['playlists'] })
-      } catch (err) {
-        toastError?.(`Failed to paste: ${err}`)
-      }
+      const ok = await applyOps([{ op: 'add', paths, ...(at !== undefined ? { at } : {}) }])
+      if (!ok) return
+      showUndoToast(name, `Pasted ${paths.length} track(s)`)
     },
-    [clipboard, name, playlist?.entries, queryClient, toastError]
+    [clipboard, name, playlist?.entries, applyOps, showUndoToast]
   )
 
-  const handlePasteEnd = useCallback(() => {
+  const handlePasteEnd = useCallback(async () => {
     if (clipboard.length === 0) return
     const paths = clipboard.map((t) => t.path).filter(Boolean)
-    try {
-      void api.applyOps(name, [{ op: 'add', paths }])
-      queryClient.invalidateQueries({ queryKey: ['playlist', name] })
-      queryClient.invalidateQueries({ queryKey: ['playlists'] })
-    } catch (err) {
-      toastError?.(`Failed to paste: ${err}`)
-    }
-  }, [clipboard, name, queryClient, toastError])
+    const ok = await applyOps([{ op: 'add', paths }])
+    if (!ok) return
+    showUndoToast(name, `Pasted ${paths.length} track(s)`)
+  }, [clipboard, name, applyOps, showUndoToast])
 
   const handleCopyBotUrl = useCallback(async () => {
     const tracks = selectedEntryPaths.filter((e) => e.rel)
@@ -458,13 +480,27 @@ export function PlaylistDetailView({
     setEditTagsTrack(null)
   }, [name, queryClient])
 
-  // right-click context menu
-  const handleContextMenu = (_track: any, x: number, y: number) => {
-    setContextMenu({ x, y })
-  }
-
-  const handleCloseMenu = () => {
-    setContextMenu(null)
+  // Shared menu action handlers used by both the right-click context menu
+  // (TrackMenu) and the per-row hover `...` button (DropdownMenu).
+  const menuActions = {
+    onAddToPlaylist: handleAddToPlaylist,
+    onRemoveFromPlaylist: handleRemove,
+    onCopy: handleCopy,
+    onCut: handleCut,
+    onPasteAfter: handlePasteAfter,
+    onPasteEnd: handlePasteEnd,
+    onMoveToTop: handleMoveToTop,
+    onMoveToBottom: handleMoveToBottom,
+    onCopyBotUrl: handleCopyBotUrl,
+    onCopyPath: handleCopyPath,
+    onGoToArtist: handleGoToArtist,
+    onGoToAlbum: handleGoToAlbum,
+    onEditTags: handleEditTags,
+    onRelink: handleRelink,
+    onDownload: handleDownload,
+    onLinkToFile: handleLinkToFile,
+    onDetach: handleDetach,
+    onReattach: handleReattach,
   }
 
   if (isLoading) {
@@ -503,7 +539,7 @@ export function PlaylistDetailView({
       <div className="page-header">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button className="btn small secondary" onClick={onBack}>
+            <button className="btn small secondary" onClick={() => navigate('/library')}>
               ← back
             </button>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -684,11 +720,15 @@ export function PlaylistDetailView({
             </div>
           </div>
 
-          {selectedPaths.size > 0 && (
-            <div className="muted" style={{ marginBottom: 10 }}>
-              {selectedPaths.size} selected{clipboard.length > 0 ? ` · ${clipboard.length} in clipboard` : ''}
-            </div>
-          )}
+          <MultiSelectBar
+            count={selectedPaths.size}
+            onClear={handleClearSelection}
+            actions={[
+              { label: 'remove', danger: true, onClick: handleRemove },
+              { label: 'copy', onClick: handleCopy },
+              ...(clipboard.length > 0 ? [{ label: 'paste', onClick: handlePasteEnd }] : []),
+            ]}
+          />
 
           {/* inline audio player: plays the first selected track */}
           {selectedEntryPaths.length > 0 && (
@@ -708,11 +748,23 @@ export function PlaylistDetailView({
               setPlaylistContext(paths.length > 0 ? name : null)
             }}
             onReorder={handleReorder}
-            onContextMenu={handleContextMenu}
+            contextMenu={
+              <TrackMenu
+                {...menuActions}
+                selectedPaths={Array.from(selectedPaths)}
+                playlist={name}
+                playlists={playlistNames}
+                trackMembership={membership}
+                isSynced={playlist.kind === 'synced'}
+                isDetached={playlist.kind === 'detached'}
+              />
+            }
             showPlaylistColumn={false}
             membership={membership}
             playingCrateRel={playingCrateRel}
             disabled={false}
+            playlist={name}
+            menuActions={menuActions}
           />
 
           {ghosts.length > 0 && (
@@ -724,10 +776,23 @@ export function PlaylistDetailView({
                 tracks={ghosts}
                 selected={Array.from(selectedPaths)}
                 onRowClick={() => {}}
-                onContextMenu={handleContextMenu}
+                contextMenu={
+                  <TrackMenu
+                    {...menuActions}
+                    selectedPaths={Array.from(selectedPaths)}
+                    playlist={name}
+                    playlists={playlistNames}
+                    trackMembership={membership}
+                    isGhost={true}
+                    isSynced={playlist.kind === 'synced'}
+                    isDetached={playlist.kind === 'detached'}
+                  />
+                }
                 showPlaylistColumn={false}
                 membership={membership}
                 playingCrateRel={playingCrateRel}
+                playlist={name}
+                menuActions={menuActions}
               />
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                 <button className="btn small secondary" onClick={handleRelink}>
@@ -744,38 +809,6 @@ export function PlaylistDetailView({
           )}
         </div>
       </div>
-
-      {/* track menu */}
-      <TrackMenu
-        open={contextMenu != null}
-        onOpenChange={handleCloseMenu}
-        x={contextMenu?.x ?? 0}
-        y={contextMenu?.y ?? 0}
-        selectedPaths={Array.from(selectedPaths)}
-        playlist={name}
-        playlists={playlistNames}
-        trackMembership={membership}
-        isSynced={playlist.kind === 'synced'}
-        isDetached={playlist.kind === 'detached'}
-        onAddToPlaylist={handleAddToPlaylist}
-        onRemoveFromPlaylist={handleRemove}
-        onCopy={handleCopy}
-        onCut={handleCut}
-        onPasteAfter={handlePasteAfter}
-        onPasteEnd={handlePasteEnd}
-        onMoveToTop={handleMoveToTop}
-        onMoveToBottom={handleMoveToBottom}
-        onCopyBotUrl={handleCopyBotUrl}
-        onCopyPath={handleCopyPath}
-        onGoToArtist={handleGoToArtist}
-        onGoToAlbum={handleGoToAlbum}
-        onEditTags={handleEditTags}
-        onRelink={() => handleRelink()}
-        onDownload={handleDownload}
-        onLinkToFile={handleLinkToFile}
-        onDetach={handleDetach}
-        onReattach={handleReattach}
-      />
 
       {/* tag editor dialog */}
       {editTagsPath && editTagsTrack && (

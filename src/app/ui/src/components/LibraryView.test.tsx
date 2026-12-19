@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { LibraryView } from './LibraryView'
 import { api } from '@/services/api'
 
@@ -14,7 +15,9 @@ const queryClient = new QueryClient({
 function renderView() {
   return render(
     <QueryClientProvider client={queryClient}>
-      <LibraryView />
+      <MemoryRouter initialEntries={['/library']}>
+        <LibraryView />
+      </MemoryRouter>
     </QueryClientProvider>
   )
 }

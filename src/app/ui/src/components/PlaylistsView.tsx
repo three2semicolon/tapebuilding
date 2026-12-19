@@ -7,11 +7,12 @@ import { useQuery } from '@tanstack/react-query'
 import { api, type Playlist } from '@/services/api'
 import { PlaylistCard } from './PlaylistCard'
 import { useToast } from '@/components/ui/Toast'
+import { type ToastShowOptions } from '@/components/ui/Toast'
 import { useConfirm } from '@/components/ui/Dialogs'
 
 interface PlaylistsViewProps {
   onSelectPlaylist: (name: string) => void
-  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  showToast?: (message: string, opts?: ToastShowOptions) => string
   toastError?: (message: string, duration?: number) => string
   confirm?: (title: string, message?: string, opts?: { confirmLabel?: string; cancelLabel?: string }) => Promise<boolean>
 }

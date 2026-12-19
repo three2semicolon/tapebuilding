@@ -5,9 +5,10 @@ in-memory crate index loaded from the shared :func:`lib.catalog.indexer.refresh_
 the scan cache in ``app.main`` is kept only for the scanning-state flag and
 error reporting so a rescan never leaves the library looking empty mid-flight.
 """
+from collections import defaultdict
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import os
 
@@ -22,7 +23,10 @@ router = APIRouter()
 
 
 def _add_url(rows):
-    """attach a /files/<relpath> playable url to each row for the bot."""
+    """attach a /files/<relpath> playable url and the crate-relative path to each
+    row. ``crate_rel`` is what the frontend uses to build /api/library/cover URLs
+    and to match the currently-playing track (playingCrateRel) against library
+    rows, whose ``path`` is absolute."""
     root = archive_path()
     out = []
     for r in rows:
@@ -34,8 +38,22 @@ def _add_url(rows):
             rel = p
         rel = rel.replace(os.sep, "/")
         r["url"] = "/files/" + quote(rel)
+        r["crate_rel"] = rel
         out.append(r)
     return out
+
+
+def _album_id(albumartist: str, album: str) -> str:
+    """stable, URL-safe id for an (albumartist, album) group."""
+    return quote(albumartist or "", safe="") + "|" + quote(album or "", safe="")
+
+
+def _decode_album_id(id: str):
+    """inverse of _album_id -> (albumartist, album), or (None, None) if malformed."""
+    parts = id.split("|", 1)
+    if len(parts) != 2:
+        return None, None
+    return unquote(parts[0]), unquote(parts[1])
 
 
 # ---------------------------------------------------------------- status
@@ -52,7 +70,7 @@ def library_status():
 def library(q: str = "", artist: str = "", album: str = "",
             playlist: str = "", min_playlists: int = 1,
             sort: str = "artist", dir: str = "asc",
-            offset: int = 0, limit: int = 50):
+            offset: int = 0, limit: int = 50, qa: str = ""):
     """paged, filterable, sortable view of the crate index.
 
     query params:
@@ -65,6 +83,9 @@ def library(q: str = "", artist: str = "", album: str = "",
       sort           artist|album|title|path
       dir            asc|desc
       offset/limit   paging
+      qa             quality filter: "missing-album" (blank album),
+                     "missing-albumartist" (blank albumartist),
+                     "missing-metadata" (blank album or albumartist)
     """
     status = _lib_index.status()
     if status["error"]:
@@ -83,6 +104,7 @@ def library(q: str = "", artist: str = "", album: str = "",
         min_playlists=min_playlists,
         sort=sort, dir=dir, offset=offset, limit=limit,
         membership=membership,
+        qa=qa,
     )
     result["rows"] = _add_url(result.get("rows", []))
     # attach each track's playlist membership so the UI can skip the
@@ -92,6 +114,62 @@ def library(q: str = "", artist: str = "", album: str = "",
     result["archive_path"] = archive_path()
     result["scanning"] = status["state"] == "scanning"
     return result
+
+
+# ---------------------------------------------------------------- albums
+
+@router.get("/api/albums")
+def library_albums():
+    """list of distinct (albumartist, album) groups with track counts."""
+    status = _lib_index.status()
+    if status["error"]:
+        return {"albums": [], "error": status["error"]}
+    if status["state"] == "idle":
+        _lib_index.load()
+        status = _lib_index.status()
+
+    rows, _, _, _ = _lib_index._snapshot()
+    groups: dict[tuple[str, str], dict] = {}
+    for r in rows:
+        aa = (r.get("albumartist") or r.get("artist") or "").strip()
+        al = (r.get("album") or "").strip()
+        key = (aa, al)
+        g = groups.get(key)
+        if g is None:
+            g = groups[key] = {"artist": aa, "album": al, "tracks": 0}
+        g["tracks"] += 1
+
+    albums = [
+        {"id": _album_id(g["artist"], g["album"]), "name": g["album"],
+         "artist": g["artist"], "track_count": g["tracks"]}
+        for g in groups.values()
+    ]
+    albums.sort(key=lambda a: ((a["artist"] or "").lower(), (a["name"] or "").lower()))
+    return {"albums": albums}
+
+
+@router.get("/api/albums/{id}")
+def library_album(id: str):
+    """a single album's tracks, sorted by track number then title."""
+    aa, al = _decode_album_id(id)
+    if aa is None:
+        return JSONResponse({"error": "invalid album id"}, status_code=400)
+
+    status = _lib_index.status()
+    if status["error"]:
+        return {"id": id, "name": al, "artist": aa, "tracks": [], "error": status["error"]}
+    if status["state"] == "idle":
+        _lib_index.load()
+
+    rows, _, _, _ = _lib_index._snapshot()
+    tracks = [r for r in rows
+              if (r.get("albumartist") or r.get("artist") or "").strip() == aa
+              and (r.get("album") or "").strip() == al]
+    tracks.sort(key=lambda r: ((r.get("track") or 0), (r.get("title") or "").lower()))
+
+    result = [{k: v for k, v in r.items() if not k.startswith("_")} for r in tracks]
+    result = _add_url(result)
+    return {"id": id, "name": al, "artist": aa, "tracks": result}
 
 
 @router.post("/api/library/rescan")
@@ -109,12 +187,16 @@ def library_cover(path: str):
     root = archive_path()
     candidate = resolve_in(root, path)
     if candidate is None:
-        return Response(status_code=204)
+        return Response(status_code=204, headers={"Cache-Control": "public, max-age=86400"})
     result = read_cover(candidate)
     if result:
         data, mime = result
-        return Response(content=data, media_type=mime)
-    return Response(status_code=204)
+        return Response(
+            content=data,
+            media_type=mime,
+            headers={"Cache-Control": "public, max-age=86400, immutable"},
+        )
+    return Response(status_code=204, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/api/library/file")

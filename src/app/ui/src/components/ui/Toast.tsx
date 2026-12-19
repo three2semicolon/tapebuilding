@@ -7,11 +7,23 @@ import { useCallback, useState, type ReactNode, useMemo } from 'react'
 
 export type ToastType = 'success' | 'error' | 'info'
 
+export interface ToastAction {
+  label: string
+  onAction: () => void
+}
+
+export type ToastShowOptions = {
+  type?: ToastType
+  duration?: number
+  action?: ToastAction
+}
+
 export interface Toast {
   id: string
   type: ToastType
   message: string
   duration?: number
+  action?: ToastAction
 }
 
 interface ToastState {
@@ -30,12 +42,13 @@ export function useToast() {
   const [state, setState] = useState<ToastState>(initialState)
 
   const show = useCallback(
-    (message: string, opts?: { type?: ToastType; duration?: number }) => {
+    (message: string, opts?: ToastShowOptions) => {
       const toast: Toast = {
         id: nextId(),
         type: opts?.type ?? 'info',
         message,
         duration: opts?.duration ?? 4000,
+        action: opts?.action,
       }
       setState((s) => ({ toasts: [...s.toasts, toast] }))
       return toast.id
@@ -84,9 +97,22 @@ export function ToastList({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: 
         <div
           key={t.id}
           className={`toast toast--${t.type}`}
-          onClick={() => dismiss(t.id)}
+          onClick={(e) => {
+            // clicking the action button triggers the action, not dismiss
+            if ((e.target as HTMLElement).closest('.toast-action')) return
+            dismiss(t.id)
+          }}
         >
           <div className="toast-message">{t.message}</div>
+          {t.action && (
+            <button className="toast-action" onClick={(e) => {
+              e.stopPropagation()
+              t.action.onAction()
+              dismiss(t.id)
+            }}>
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

@@ -90,12 +90,16 @@ class LibraryIndex:
             return list(self._rows), dict(self._by_path), self._state, self._error
 
     def rows(self, q="", artist="", album="", playlist=None, min_playlists=1,
-             sort="artist", dir="asc", offset=0, limit=50, membership=None):
+             sort="artist", dir="asc", offset=0, limit=50, membership=None,
+             qa=""):
         """filter/sort/page the in-memory rows.
 
         playlist="none" -> rows not in any playlist
         playlist=<name> -> rows in that playlist
         min_playlists=N -> rows in at least N playlists
+        qa             quality filter: "missing-album" (blank album),
+                       "missing-albumartist" (blank albumartist),
+                       "missing-metadata" (blank album or albumartist)
         membership: path_key -> [playlist names] (from the membership index)
         """
         rows, _, _, _ = self._snapshot()
@@ -122,6 +126,15 @@ class LibraryIndex:
                 elif playlist is not None and playlist not in pls:
                     continue
                 if len(pls) < min_playlists:
+                    continue
+            if qa:
+                album_v = (r.get("album") or "").strip()
+                aa_v = (r.get("albumartist") or "").strip()
+                if qa == "missing-album" and album_v:
+                    continue
+                if qa == "missing-albumartist" and aa_v:
+                    continue
+                if qa == "missing-metadata" and album_v and aa_v:
                     continue
             filtered.append(r)
 

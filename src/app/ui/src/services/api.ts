@@ -183,6 +183,7 @@ export const api = {
     if (params?.artist) qs.set('artist', params.artist)
     if (params?.album) qs.set('album', params.album)
     if (params?.playlist) qs.set('playlist', params.playlist)
+    if (params?.qa) qs.set('qa', params.qa)
     if (params?.minPlaylists !== undefined) qs.set('min_playlists', String(params.minPlaylists))
     if (params?.sort) qs.set('sort', params.sort)
     if (params?.dir) qs.set('dir', params.dir)
@@ -203,6 +204,11 @@ export const api = {
       body: JSON.stringify(fields),
     }) as Promise<{ ok: boolean; changed: string[] }>
   },
+
+  getAlbums: () => request('/api/albums') as Promise<{ albums: Album[] }>,
+
+  getAlbum: (id: string) =>
+    request(`/api/albums/${encodeURIComponent(id)}`) as Promise<AlbumDetail>,
 
   // ------------------------------------------------- tracks / membership
 
@@ -363,6 +369,7 @@ export interface LibraryParams {
   artist?: string
   album?: string
   playlist?: string
+  qa?: 'missing-album' | 'missing-albumartist' | 'missing-metadata'
   minPlaylists?: number
   sort?: 'artist' | 'album' | 'title' | 'path'
   dir?: 'asc' | 'desc'
@@ -372,6 +379,7 @@ export interface LibraryParams {
 
 export interface LibraryRow {
   path: string
+  crate_rel?: string
   artist: string
   albumartist: string
   album: string
@@ -398,4 +406,18 @@ export interface LibraryStatus {
   read: number
   total: number
   error?: string
+}
+
+export interface Album {
+  id: string
+  name: string
+  artist: string
+  track_count: number
+}
+
+export interface AlbumDetail {
+  id: string
+  name: string
+  artist: string
+  tracks: LibraryRow[]
 }

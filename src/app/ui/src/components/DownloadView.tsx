@@ -5,11 +5,11 @@
 
 import { useState } from 'react'
 import { api } from '@/services/api'
-import { useToast } from '@/components/ui/Toast'
+import { useToast, type ToastShowOptions } from '@/components/ui/Toast'
 
 interface DownloadViewProps {
   onBack: () => void
-  showToast?: (message: string, opts?: { type?: 'success' | 'error' | 'info'; duration?: number }) => string
+  showToast?: (message: string, opts?: ToastShowOptions) => string
   toastError?: (message: string, duration?: number) => string
 }
 
