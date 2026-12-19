@@ -242,6 +242,11 @@ export const api = {
   getAlbum: (id: string) =>
     request(`/api/albums/${encodeURIComponent(id)}`) as Promise<AlbumDetail>,
 
+  getDuplicates: () =>
+    request('/api/library/duplicates') as Promise<{
+      groups: DuplicateGroup[]
+    }>,
+
   // ------------------------------------------------- tracks / membership
 
   trackPlaylists: (path: string) =>
@@ -454,4 +459,20 @@ export interface AlbumDetail {
   name: string
   artist: string
   tracks: LibraryRow[]
+}
+
+export interface DuplicateTrack {
+  path: string
+  crate_rel: string
+  artist: string
+  title: string
+  album: string
+  length: number
+  track: number
+  disc: number
+}
+
+export interface DuplicateGroup {
+  key: string
+  tracks: DuplicateTrack[]
 }

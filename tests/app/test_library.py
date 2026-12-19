@@ -149,3 +149,44 @@ def test_move_success_patches_cache_path(client, monkeypatch, tmp_path):
     assert resp.json()["actual"] == dst
     cached = library_module._lib_index.by_path(dst)
     assert cached["path"] == dst
+
+
+def test_library_duplicates_groups_near_duplicates(client, monkeypatch, tmp_path):
+    root = tmp_path / "crate"
+    (root / "albums").mkdir(parents=True)
+    for name in ("A - T.mp3", "A - T (2).mp3", "B - X.mp3"):
+        (root / "albums" / name).write_bytes(b"x")
+    entries = [
+        {"path": str(root / "albums" / "A - T.mp3"), "artist": "A", "title": "T", "disc": 1, "length": 123.4},
+        {"path": str(root / "albums" / "A - T (2).mp3"), "artist": "A", "title": "T", "disc": 1, "length": 123.6},
+        {"path": str(root / "albums" / "B - X.mp3"), "artist": "B", "title": "X", "disc": 1, "length": 100.0},
+    ]
+    _seed_index(entries)
+    monkeypatch.setenv("ARCHIVE_PATH", str(root))
+
+    resp = client("GET", "/api/library/duplicates")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["groups"]) == 1
+    group = body["groups"][0]
+    assert len(group["tracks"]) == 2
+    assert {t["title"] for t in group["tracks"]} == {"T"}
+    assert {t["crate_rel"] for t in group["tracks"]} == {
+        "albums/A - T.mp3",
+        "albums/A - T (2).mp3",
+    }
+
+
+def test_library_duplicates_empty_when_no_duplicates(client, monkeypatch, tmp_path):
+    root = tmp_path / "crate"
+    (root / "albums").mkdir(parents=True)
+    entries = [
+        {"path": str(root / "albums" / "A - T.mp3"), "artist": "A", "title": "T", "disc": 1, "length": 123.4},
+        {"path": str(root / "albums" / "B - X.mp3"), "artist": "B", "title": "X", "disc": 1, "length": 100.0},
+    ]
+    _seed_index(entries)
+    monkeypatch.setenv("ARCHIVE_PATH", str(root))
+
+    resp = client("GET", "/api/library/duplicates")
+    assert resp.status_code == 200
+    assert resp.json() == {"groups": []}

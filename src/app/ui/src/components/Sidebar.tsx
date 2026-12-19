@@ -12,7 +12,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { api, type Playlist, type FolderNode, type PlaylistNode } from '@/services/api'
 import { SourceBadge } from './ui/SourceBadge'
 import { Icon } from './ui/Icon'
-import { MoreHorizontal, Plus, Library, Play, Clock, Folder, FolderOpen, ChevronRight, ChevronDown } from 'lucide-react'
+import { MoreHorizontal, Plus, Library, Play, Clock, Copy, Folder, FolderOpen, ChevronRight, ChevronDown } from 'lucide-react'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface SidebarProps {
@@ -24,11 +24,12 @@ interface SidebarProps {
   prompt?: (title: string, message?: string, defaultValue?: string) => Promise<string | null>
 }
 
-const NAV_ITEMS: { id: 'library' | 'playlists' | 'jobs' | 'download'; label: string; icon: React.ComponentType<any> }[] = [
+const NAV_ITEMS: { id: 'library' | 'playlists' | 'jobs' | 'download' | 'duplicates'; label: string; icon: React.ComponentType<any> }[] = [
   { id: 'library', label: 'library', icon: Library },
   { id: 'playlists', label: 'playlists', icon: Play },
   { id: 'jobs', label: 'jobs', icon: Clock },
   { id: 'download', label: 'download', icon: Plus },
+  { id: 'duplicates', label: 'duplicates', icon: Copy },
 ]
 
 export function Sidebar({
@@ -57,7 +58,7 @@ export function Sidebar({
   const isNavActive = (id: string) => location.pathname === `/${id}`
   const isPlaylistActive = (name: string) => location.pathname === `/playlist/${encodeURIComponent(name)}`
 
-  const handleNavClick = (id: 'library' | 'playlists' | 'jobs' | 'download') => {
+  const handleNavClick = (id: 'library' | 'playlists' | 'jobs' | 'download' | 'duplicates') => {
     setMenuPlaylist(null)
     navigate(`/${id}`)
   }

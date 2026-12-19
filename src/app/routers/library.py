@@ -17,7 +17,8 @@ from app.services.journaled import journaled_move, journaled_tag
 from app.services.library_index import default_index as _lib_index
 from app.services.membership import build_index
 from lib.paths import archive_path, path_key, strict_crate_root
-from lib.tags import read_cover, read_tags
+from lib.tags import find_duplicates, read_cover, read_tags
+from lib.text import group_key
 
 router = APIRouter()
 
@@ -170,6 +171,68 @@ def library_album(id: str):
     result = [{k: v for k, v in r.items() if not k.startswith("_")} for r in tracks]
     result = _add_url(result)
     return {"id": id, "name": al, "artist": aa, "tracks": result}
+
+
+# ---------------------------------------------------------------- duplicates
+
+@router.get("/api/library/duplicates")
+def library_duplicates():
+    """groups of near-duplicate tracks (same artist + title + disc, length within
+    about 2 seconds). Powered by ``lib.tags.find_duplicates`` over the crate index.
+    Review-only: no files are deleted or moved from here."""
+    status = _lib_index.status()
+    if status["error"]:
+        return {"groups": [], "error": status["error"]}
+    if status["state"] == "idle":
+        _lib_index.load()
+        status = _lib_index.status()
+
+    rows, _, _, _ = _lib_index._snapshot()
+    root = archive_path()
+    files = []
+    for r in rows:
+        path = r.get("path", "") or ""
+        crate_rel = ""
+        if path and root:
+            try:
+                crate_rel = os.path.relpath(path, root).replace(os.sep, "/")
+            except ValueError:
+                crate_rel = path
+        files.append({
+            "artist": r.get("artist", "") or "",
+            "title": r.get("title", "") or "",
+            "disc": r.get("disc", 0) or 0,
+            "length": float(r.get("length") or 0),
+            "path": path,
+            "crate_rel": crate_rel,
+            "album": r.get("album", "") or "",
+            "track": r.get("track", 0) or 0,
+        })
+
+    groups = find_duplicates(files)
+    out = []
+    for g in groups:
+        if not g:
+            continue
+        f0 = g[0]
+        key = f"{group_key(f0['artist'])}|{group_key(f0['title'])}|{f0.get('disc', 0)}"
+        tracks = [
+            {
+                "path": f.get("path", ""),
+                "crate_rel": f.get("crate_rel", ""),
+                "artist": f.get("artist", ""),
+                "title": f.get("title", ""),
+                "album": f.get("album", ""),
+                "length": f.get("length", 0),
+                "track": f.get("track", 0),
+                "disc": f.get("disc", 0),
+            }
+            for f in g
+        ]
+        tracks.sort(key=lambda t: (t["path"].lower(), t["title"].lower()))
+        out.append({"key": key, "tracks": tracks})
+    out.sort(key=lambda g: g["key"])
+    return {"groups": out}
 
 
 @router.post("/api/library/rescan")

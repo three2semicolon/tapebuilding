@@ -29,6 +29,7 @@ import { LibraryView } from './LibraryView'
 import { PlaylistsView } from './PlaylistsView'
 import { PlaylistDetailView } from './PlaylistDetailView'
 import { MatchReviewView } from './MatchReviewView'
+import { DuplicateFinderView } from './DuplicateFinderView'
 import { JobsView } from './JobsView'
 import { DownloadView } from './DownloadView'
 import { useToast, ToastList } from '@/components/ui/Toast'
@@ -130,6 +131,15 @@ export function AppShell({ className }: AppShellProps) {
                   <MatchReviewView
                     showToast={show}
                     toastError={toastErr}
+                  />
+                }
+              />
+              <Route
+                path="/duplicates"
+                element={
+                  <DuplicateFinderView
+                    showToast={show}
+                    toastError={error}
                   />
                 }
               />
