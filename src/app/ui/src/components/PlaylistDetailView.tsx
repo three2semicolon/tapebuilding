@@ -616,6 +616,12 @@ export function PlaylistDetailView({
             <button className="btn danger" onClick={handleDeletePlaylist}>
               delete
             </button>
+            <button
+              className="btn small secondary"
+              onClick={() => navigate(`/playlist/${encodeURIComponent(name)}/match-review`)}
+            >
+              match review
+            </button>
           </div>
         </div>
       </div>

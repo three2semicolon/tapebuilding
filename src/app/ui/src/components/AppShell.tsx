@@ -28,6 +28,7 @@ import { Sidebar } from './Sidebar'
 import { LibraryView } from './LibraryView'
 import { PlaylistsView } from './PlaylistsView'
 import { PlaylistDetailView } from './PlaylistDetailView'
+import { MatchReviewView } from './MatchReviewView'
 import { JobsView } from './JobsView'
 import { DownloadView } from './DownloadView'
 import { useToast, ToastList } from '@/components/ui/Toast'
@@ -123,6 +124,15 @@ export function AppShell({ className }: AppShellProps) {
                 }
               />
               <Route path="/playlist/:name" element={<PlaylistDetailView />} />
+              <Route
+                path="/playlist/:name/match-review"
+                element={
+                  <MatchReviewView
+                    showToast={show}
+                    toastError={toastErr}
+                  />
+                }
+              />
               <Route
                 path="/jobs"
                 element={

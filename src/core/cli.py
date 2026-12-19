@@ -119,6 +119,7 @@ def process_unmatched_cmd(
         format=format_opt,
         bitrate=bitrate_opt,
         cookies_file=cookies_file,
+        cookies_from_browser=cookies_from_browser,
         pre_skip_existing=pre_skip_existing,
         retries=retries,
         manual=manual,

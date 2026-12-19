@@ -1264,6 +1264,8 @@ def sync_preview():
                     "edited": edited,
                     "drops": len(drops),
                     "adds": len(adds),
+                    "track_count": len(entries_raw),
+                    "spotify_count": len(pl_rows),
                     "drop_details": [
                         {"rel": e.get("rel", ""), "artist": e.get("artist", ""), "title": e.get("title", "")} for e in drops
                     ],
@@ -1274,6 +1276,55 @@ def sync_preview():
             )
 
     return {"playlists": previews}
+
+
+@router.get("/api/playlists/{name}/match-review")
+def match_review(name: str):
+    """Return playlist entries flagged for match review (tier 7-10 loose matches)."""
+    pl_dir = playlists_path()
+    path = confine(pl_dir, name)
+    if path is None or not os.path.isfile(path):
+        return JSONResponse({"error": "not found"}, status_code=404)
+
+    _ensure_index_loaded()
+    index = get_index(archive_path(), exports_dir())
+    mindex = MatchIndex(index, links={}, library_root=archive_path())
+
+    entries_raw, source, edited = read_entries(path)
+
+    flagged = []
+    for i, e in enumerate(entries_raw):
+        entry = _entry_with_index(e)
+        entry["id"] = i
+
+        # Build a synthetic row for matching to determine the tier
+        synth_row = {
+            "artist": entry.get("artist") or "",
+            "title": entry.get("title") or "",
+            "length": entry.get("length") or 0,
+        }
+
+        matched_entry, tier = mindex.match(synth_row)
+
+        if tier >= 7:
+            flagged.append({
+                "id": i,
+                "track_id": entry.get("track_id") or "",
+                "artist": entry.get("artist") or "",
+                "title": entry.get("title") or "",
+                "album": entry.get("album") or "",
+                "length": float(entry.get("length") or 0),
+                "path": entry.get("path"),
+                "rel": entry.get("rel") or "",
+                "exists": entry.get("exists", False),
+                "local": bool(entry.get("local")),
+                "tier": tier,
+                "matched_path": matched_entry.get("path") if matched_entry else None,
+                "matched_artist": matched_entry.get("artist") if matched_entry else None,
+                "matched_title": matched_entry.get("title") if matched_entry else None,
+            })
+
+    return {"flagged": flagged}
 
 
 # ---------------------------------------------------------------- links

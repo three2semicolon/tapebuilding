@@ -8,8 +8,13 @@ import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-quer
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type LibraryParams, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
+import { TrackGrid } from './TrackGrid'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
+import { AddSongsPanel } from './AddSongsPanel'
+import { SyncPreviewPanel } from './SyncPreviewPanel'
+import { Icon } from './ui/Icon'
+import { LayoutGrid, List, SortAsc, SortDesc, RefreshCw } from 'lucide-react'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { ToastShowOptions } from '@/components/ui/Toast'
 import {
@@ -65,6 +70,16 @@ export function LibraryView({
   const [albumFilter, setAlbumFilter] = useState(urlAlbum)
   const [playlistFilter, setPlaylistFilter] = useState('')
   const [advanced, setAdvanced] = useState(false)
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('list')
+  const [syncPreviewOpen, setSyncPreviewOpen] = useState(false)
+  const [addSongsOpen, setAddSongsOpen] = useState(false)
+
+  const sortOptions = [
+    { value: 'artist' as const, label: 'artist' },
+    { value: 'album' as const, label: 'album' },
+    { value: 'title' as const, label: 'title' },
+    { value: 'path' as const, label: 'path' },
+  ]
 
   // Committed (debounced) values that drive the query key. Input state updates
   // immediately so typing never remounts the input; the committed copy is what
@@ -367,10 +382,58 @@ export function LibraryView({
               <button className="btn small secondary" onClick={clearSelection}>
                 clear
               </button>
+              <button
+                className="btn small"
+                onClick={() => setAddSongsOpen(true)}
+              >
+                add to playlist
+              </button>
             </>
           )}
           <button className="btn secondary" onClick={() => api.rescanLibrary()}>
             rescan
+          </button>
+          <button
+            className="btn small secondary"
+            onClick={() => setViewMode(viewMode === 'list' ? 'grid' : 'list')}
+            title={`Switch to ${viewMode === 'list' ? 'grid' : 'list'} view`}
+          >
+            <Icon as={viewMode === 'list' ? LayoutGrid : List} size={13} />
+            {viewMode === 'list' ? 'grid' : 'list'}
+          </button>
+          <div className="sort-controls">
+            <label htmlFor="f-sort" style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--outline-soft)', marginRight: 6 }}>
+              sort
+            </label>
+            <select
+              id="f-sort"
+              className="btn small secondary"
+              value={params.sort}
+              onChange={(e) => {
+                setParams((p) => ({ ...p, sort: e.target.value as LibraryParams['sort'], offset: 0 }))
+              }}
+            >
+              {sortOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <button
+              className="btn small secondary"
+              onClick={() => setParams((p) => ({ ...p, dir: p.dir === 'asc' ? 'desc' : 'asc', offset: 0 }))}
+              title={`Sort ${params.dir === 'asc' ? 'descending' : 'ascending'}`}
+            >
+              {params.dir === 'asc' ? <SortAsc size={13} /> : <SortDesc size={13} />}
+            </button>
+          </div>
+          <button
+            className="btn small secondary"
+            onClick={() => setSyncPreviewOpen(true)}
+            title="Sync preview"
+          >
+            <Icon as={RefreshCw} size={12} />
+            sync
           </button>
         </div>
       </div>
@@ -484,28 +547,52 @@ export function LibraryView({
       </div>
 
       <div className="table-wrap">
-        <TrackTable
-          tracks={tracks}
-          selected={Array.from(selectedPaths)}
-          onSelectionChange={(paths) => {
-            setSelection(paths)
-            setPlaylistContext(paths.length > 0 ? null : null)
-          }}
-          contextMenu={
-            <TrackMenu
-              {...menuActions}
-              selectedPaths={Array.from(selectedPaths)}
-              playlist={null}
-              playlists={playlistNames}
-              trackMembership={membership}
-            />
-          }
-          showPlaylistColumn={true}
-          membership={membership}
-          playingCrateRel={playingCrateRel}
-          playlist={null}
-          menuActions={menuActions}
-        />
+        {viewMode === 'grid' ? (
+          <TrackGrid
+            tracks={tracks}
+            selected={Array.from(selectedPaths)}
+            onSelectionChange={(paths) => {
+              setSelection(paths)
+              setPlaylistContext(paths.length > 0 ? null : null)
+            }}
+            contextMenu={
+              <TrackMenu
+                {...menuActions}
+                selectedPaths={Array.from(selectedPaths)}
+                playlist={null}
+                playlists={playlistNames}
+                trackMembership={membership}
+              />
+            }
+            membership={membership}
+            playingCrateRel={playingCrateRel}
+            playlist={null}
+            menuActions={menuActions}
+          />
+        ) : (
+          <TrackTable
+            tracks={tracks}
+            selected={Array.from(selectedPaths)}
+            onSelectionChange={(paths) => {
+              setSelection(paths)
+              setPlaylistContext(paths.length > 0 ? null : null)
+            }}
+            contextMenu={
+              <TrackMenu
+                {...menuActions}
+                selectedPaths={Array.from(selectedPaths)}
+                playlist={null}
+                playlists={playlistNames}
+                trackMembership={membership}
+              />
+            }
+            showPlaylistColumn={true}
+            membership={membership}
+            playingCrateRel={playingCrateRel}
+            playlist={null}
+            menuActions={menuActions}
+          />
+        )}
         {tracks.length === 0 && (
           <div className="muted" style={{ textAlign: 'center', padding: 20, marginTop: 10 }}>
             no tracks found. check the archive path, or add music via the downloader.
@@ -536,6 +623,37 @@ export function LibraryView({
           onSave={handleEditTagsSave}
         />
       )}
+
+      {/* add songs panel */}
+      {addSongsOpen && (
+        <AddSongsPanel
+          open={addSongsOpen}
+          onOpenChange={setAddSongsOpen}
+          tracks={tracks
+            .filter((t) => t.path && selectedPaths.has(t.path))
+            .map((t) => ({
+              path: t.path!,
+              artist: t.artist,
+              title: t.title,
+            }))}
+          showToast={showToast}
+          toastError={toastError}
+          onComplete={() => {
+            queryClient.invalidateQueries({ queryKey: ['playlists'] })
+            clearSelection()
+          }}
+        />
+      )}
+
+      <SyncPreviewPanel
+        open={syncPreviewOpen}
+        onOpenChange={setSyncPreviewOpen}
+        showToast={showToast}
+        onSyncComplete={() => {
+          queryClient.invalidateQueries({ queryKey: ['playlists'] })
+          queryClient.invalidateQueries({ queryKey: ['library'] })
+        }}
+      />
     </div>
   )
 }

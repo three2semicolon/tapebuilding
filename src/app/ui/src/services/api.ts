@@ -145,6 +145,38 @@ export const api = {
       body: JSON.stringify({ url, path, artist: artist || '', title: title || '' }),
     }) as Promise<{ ok: true; path: string }>,
 
+  addRejectLink: (url: string, path: string) =>
+    request('/api/links/reject', {
+      method: 'POST',
+      body: JSON.stringify({ url, path }),
+    }) as Promise<{ ok: true; key: string }>,
+
+  addNoneLink: (url: string) =>
+    request('/api/links/none', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }) as Promise<{ ok: true }>,
+
+  matchReview: (name: string) =>
+    request(`/api/playlists/${encodeURIComponent(name)}/match-review`) as Promise<{
+      flagged: Array<{
+        id: number
+        track_id: string
+        artist: string
+        title: string
+        album: string
+        length: number
+        path: string | null
+        rel: string
+        exists: boolean
+        local: boolean
+        tier: number
+        matched_path: string | null
+        matched_artist: string | null
+        matched_title: string | null
+      }>
+    }>,
+
   // ------------------------------------------------- plays
 
   logPlay: (path: string, durationPlayed: number, completed: boolean) =>
@@ -347,6 +379,8 @@ export interface SyncPreview {
   edited: boolean
   drops: number
   adds: number
+  track_count: number
+  spotify_count: number
   drop_details: Array<{ rel: string; artist: string; title: string }>
   add_details: Array<{ rel: string; artist: string; title: string }>
 }

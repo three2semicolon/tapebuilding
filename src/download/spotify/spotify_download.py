@@ -392,15 +392,15 @@ def _build_spotdl_command(
         cmd.append("--overwrite")
     if skip_existing:
         cmd.append("--skip-existing")
-    if cookie_file:
-        cmd.extend(["--cookie-file", cookie_file])
-    elif cookies_from_browser:
-        cmd.extend(["--cookies-from-browser", cookies_from_browser])
     yt_dlp_extra_args = (
         '--user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
         '(KHTML, like Gecko) Chrome/127.0 Safari/537.36" '
         '--referer "https://music.youtube.com/"'
     )
+    if cookies_from_browser:
+        yt_dlp_extra_args += f' --cookies-from-browser {cookies_from_browser}'
+    elif cookie_file:
+        cmd.extend(["--cookie-file", cookie_file])
     cmd.append("--lyrics")
     log_level = "DEBUG" if debug else "INFO"
     cmd.extend(["--log-level", log_level, "--print-errors", "--yt-dlp-args", yt_dlp_extra_args])
