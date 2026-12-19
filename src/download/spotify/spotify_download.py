@@ -84,6 +84,7 @@ def _process_manual_mode(
     batch_size,
     cookies_from_browser,
     verbose,
+    cookie_file=None,
     url_file=None,
 ):
     """Process URLs in manual mode via fallback."""
@@ -112,6 +113,7 @@ def _process_manual_mode(
             format=format,
             overwrite_errors=overwrite_errors,
             cookies_from_browser=cookies_from_browser,
+            cookie_file=cookie_file,
             resolved_ffmpeg=resolved_ffmpeg,
             library_index={},  # manual mode doesn't use library index
             unmatched_csv_path=url_file,
@@ -218,11 +220,20 @@ def _resolve_urls_and_metadata(url_file, urls, manual, pre_skip_existing, verbos
 def _check_cookie_file(cookie_file, cookies_from_browser):
     """Resolve and sanity-check the cookies.txt handed to spotdl/yt-dlp.
 
-    yt-dlp silently runs with NO cookies when the cookiefile path doesn't
-    exist (typo, relative path from another cwd, the .env.example placeholder),
+    yt-dlp silently runs with no cookies if the `cookiefile` path doesn't
+    exist (typo, relative path from another cwd, the `.env.example` placeholder),
     which looks exactly like "cookies aren't being passed". So say which file
-    is in use, and warn loudly when it isn't usable."""
-    if cookies_from_browser or not cookie_file:
+    is in use, and warn loudly when it isn't usable.
+
+    Cookies must be opt-in: the visionos client has no `SUPPORTS_COOKIES`, so
+    when cookies are present yt-dlp drops visionos and falls back to web
+    clients, which 403 on YouTube without a PO token. Warn whenever cookies
+    are in use so the operator knows they can cause 403s.
+    """
+    if cookies_from_browser:
+        print("note: browser cookies disable visionos client, causing 403s on YouTube; age-gated/members tracks only")
+        return cookie_file
+    if not cookie_file:
         return cookie_file
     resolved = os.path.abspath(os.path.expanduser(cookie_file))
     if not os.path.isfile(resolved):
@@ -232,6 +243,7 @@ def _check_cookie_file(cookie_file, cookies_from_browser):
         print(f"warning: cookies file is empty: {resolved} - yt-dlp will run WITHOUT cookies")
     else:
         print(f"using cookies file: {resolved}")
+        print("  note: cookies disable yt-dlp's visionos client (403s on YouTube); age-gated/members tracks only")
     return resolved
 
 
@@ -301,6 +313,7 @@ def download_spotify(
             batch_size,
             cookies_from_browser,
             verbose,
+            cookie_file=cookie_file,
             url_file=url_file,
         )
 

@@ -45,6 +45,7 @@ MODULES = [
     "organize.cli",
     "organize.cleanup",
     "organize.preimport",
+    "organize.replay",
     "organize.beets_import",
     "organize.normalize_artists",
     # playlists/

@@ -566,6 +566,7 @@ def build_playlists(
         unmatched_rows=unmatched_rows,
         verbose=verbose,
         keep_local=keep_local,
+        rescrape=rescrape,
     )
 
     _finalize_and_report(
@@ -764,6 +765,7 @@ def _process_playlists(
     unmatched_rows=None,
     verbose=False,
     keep_local=True,
+    rescrape=False,
 ):
     """Process each playlist in the selection: match tracks against the catalog,
     write .m3u8 files for matched playlists, collect unmatched rows.
@@ -818,6 +820,19 @@ def _process_playlists(
             if keep_local and os.path.exists(m3u8_path) and existing_source in ("", expected_source):
                 old_entries, _, _ = read_entries(m3u8_path)
                 matched_entries = _merge_keep_local(matched_entries, old_entries)
+
+            # M-8: don't wipe a good playlist on zero matches when fresh Spotify
+            # data says it has tracks (API hiccup / rate limit could return 0 rows).
+            # Only safe to write empty when rescrape reports track_count == 0.
+            # track_count comes from CSV as a string; coerce safely to int.
+            try:
+                reported_count = int(meta.get("track_count", 0))
+            except (TypeError, ValueError):
+                reported_count = 0
+            if not matched_entries and rescrape and reported_count > 0:
+                print(f"  skip {m3u8_path} - zero matches but Spotify reports "
+                      f"{reported_count} tracks; not writing empty file")
+                continue
 
             write_m3u8(m3u8_path, matched_entries, source=expected_source)
             total_written += 1

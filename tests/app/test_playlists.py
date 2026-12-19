@@ -704,6 +704,119 @@ def test_relink(client, monkeypatch, tmp_path):
     assert "missing" in j
 
 
+# ---------------------------------------------------------------- M3U import/export
+
+M3U_CONTENT = (
+    "#EXTM3U\n"
+    "#EXTINF:203,Artist One - Song One\n"
+    "albums/song1.mp3\n"
+    "#EXTINF:150,Artist Two - Song Two\n"
+    "albums/song2.mp3\n"
+)
+
+
+def test_import_m3u_creates_playlist(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    name = "imported.m3u8"
+
+    # create the referenced audio files so entries resolve
+    (tmp_path / "albums").mkdir()
+    (tmp_path / "albums" / "song1.mp3").write_bytes(b"fake audio")
+    (tmp_path / "albums" / "song2.mp3").write_bytes(b"fake audio")
+
+    resp = client(
+        "POST",
+        f"/api/playlists/{name}/import-m3u",
+        files={"file": (name, M3U_CONTENT, "text/plain")},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "entries": 2}
+
+    # verify the playlist exists and has both entries
+    listed = client("GET", "/api/playlists").json()["playlists"]
+    assert [p["name"] for p in listed] == [name]
+
+    got = client("GET", f"/api/playlists/{name}")
+    assert got.status_code == 200
+    j = got.json()
+    assert j["kind"] == "local"
+    assert j["source_id"] is None
+    assert len(j["entries"]) == 2
+    assert j["entries"][0]["title"] == "Song One"
+    assert j["entries"][0]["artist"] == "Artist One"
+    assert j["entries"][1]["title"] == "Song Two"
+    assert j["entries"][1]["artist"] == "Artist Two"
+
+
+def test_import_m3u_overwrites_existing(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    name = "existing.m3u8"
+    (tmp_path / name).write_text(
+        "#EXTM3U\n#EXTINF:100,Old - Track\nalbums/old.mp3\n", encoding="utf-8"
+    )
+    (tmp_path / "albums").mkdir()
+    (tmp_path / "albums" / "song1.mp3").write_bytes(b"fake audio")
+    (tmp_path / "albums" / "song2.mp3").write_bytes(b"fake audio")
+    (tmp_path / "albums" / "old.mp3").write_bytes(b"fake audio")
+
+    resp = client(
+        "POST",
+        f"/api/playlists/{name}/import-m3u",
+        files={"file": (name, M3U_CONTENT, "text/plain")},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["entries"] == 2
+
+    got = client("GET", f"/api/playlists/{name}")
+    j = got.json()
+    assert len(j["entries"]) == 2
+    assert j["entries"][0]["title"] == "Song One"
+    # old entry is gone
+    assert not any(e["title"] == "Track" for e in j["entries"])
+
+
+def test_import_m3u_invalid_name(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    # FastAPI rejects path-traversal route segments at the routing level (404);
+    # confine() is the secondary defense inside the handler.
+    resp = client(
+        "POST",
+        "/api/playlists/../../escape.m3u8/import-m3u",
+        files={"file": ("escape.m3u8", M3U_CONTENT, "text/plain")},
+    )
+    assert resp.status_code == 404
+
+
+def test_export_m3u(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    name = "exported.m3u8"
+    (tmp_path / name).write_text(M3U_CONTENT, encoding="utf-8")
+
+    resp = client("GET", f"/api/playlists/{name}/export-m3u")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/x-mpegURL")
+    assert "attachment" in resp.headers.get("content-disposition", "")
+    assert resp.text == M3U_CONTENT
+
+
+def test_export_m3u_not_found(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    resp = client("GET", "/api/playlists/nope.m3u8/export-m3u")
+    assert resp.status_code == 404
+
+
+def test_export_m3u_traversal(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    escape = tmp_path.parent / "secret.m3u8"
+    escape.write_text("#EXTM3U\n", encoding="utf-8")
+    try:
+        resp = client("GET", "/api/playlists/../../secret.m3u8/export-m3u")
+        assert resp.status_code == 404
+        assert escape.read_text(encoding="utf-8") == "#EXTM3U\n"
+    finally:
+        escape.unlink(missing_ok=True)
+
+
 # ---------------------------------------------------------------- Phase 3: refresh / rebuild
 
 def test_refresh(client, monkeypatch, tmp_path):

@@ -325,17 +325,22 @@ def _run_singles_pass_if_needed(input_dir, output_dir, dry_run, log):
     return run_singles_pass(input_dir, output_dir, dry_run, log=log)
 
 
-def _handle_post_import_actions(output_dir, dry_run, merged_folders):
+def _handle_post_import_actions(output_dir, dry_run, merged_folders, stats=False,
+                                export_csv=False):
     """Handle post-import actions like stats, CSV export, and merge notifications.
 
     Args:
         output_dir: Output directory path
         dry_run: Whether to run in dry-run mode
         merged_folders: List of folders that were merged during preimport
+        stats: print library summary stats after import
+        export_csv: export library index to library.csv after import
     """
     if not dry_run:
-        print_library_stats(output_dir)
-        export_library_csv(output_dir)
+        if stats:
+            print_library_stats(output_dir)
+        if export_csv:
+            export_library_csv(output_dir)
 
         if merged_folders:
             print("\nnote: tracks merged into existing album folders are on disk "
@@ -361,7 +366,7 @@ def _construct_result(success, import_report):
 
 def run_import(input_dir, output_dir=None, dry_run=False, only_pass=None,
                timid=False, no_preimport=False, no_merge_existing=False,
-               verbose=False, log=print):
+               verbose=False, log=print, stats=False, export_csv=False):
     """the two-pass import orchestration that used to live in main() - plain
     function so cli.py (and anything else) can call it directly without
     going through argparse. returns a structured result with success status
@@ -422,7 +427,8 @@ def run_import(input_dir, output_dir=None, dry_run=False, only_pass=None,
     import_stats = {'imported': imported, 'skipped': skipped, 'as_is': as_is}
 
     # Handle post-import actions
-    _handle_post_import_actions(resolved_output_dir, dry_run, merged_folders)
+    _handle_post_import_actions(resolved_output_dir, dry_run, merged_folders,
+                                stats=stats, export_csv=export_csv)
 
     # Construct and return final result with import stats
     result = _construct_result(ok, import_report)

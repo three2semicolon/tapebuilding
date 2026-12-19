@@ -596,6 +596,59 @@ def delete_playlist(name: str):
     return {"ok": True, "history": hist_name}
 
 
+# ---------------------------------------------------------------- m3u import/export
+
+
+@router.post("/api/playlists/{name}/import-m3u")
+def import_m3u(name: str, file: UploadFile = File(...)):
+    """Import an .m3u8/.m3u file's entries as a local playlist.
+
+    The uploaded file is parsed entry-by-entry; paths are resolved against the
+    crate (relative to the playlist dir) so entries that point at real files
+    become normal entries and anything else becomes a ghost. Written as
+    source="local" so sync won't overwrite it.
+    """
+    pl_dir = playlists_path()
+    path = confine(pl_dir, name)
+    if path is None:
+        return JSONResponse({"error": "invalid name"}, status_code=400)
+    if os.path.isfile(path):
+        _snapshot(name, op_type="import-m3u")
+
+    # write the upload to a temp file in the playlist dir so read_entries
+    # resolves relative paths against the playlist dir (where they belong)
+    tmp = os.path.join(pl_dir, ".import-tmp.m3u8")
+    try:
+        content = file.file.read()
+        with open(tmp, "wb") as f:
+            f.write(content)
+        entries, _source, _edited = read_entries(tmp)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+    write_m3u8(path, entries, source="local")
+    invalidate_index()
+    invalidate_playlist_meta()
+    return {"ok": True, "entries": len(entries)}
+
+
+@router.get("/api/playlists/{name}/export-m3u")
+def export_m3u(name: str):
+    """Export a playlist as an .m3u8 file download."""
+    pl_dir = playlists_path()
+    path = confine(pl_dir, name)
+    if path is None or not os.path.isfile(path):
+        return JSONResponse({"error": "not found"}, status_code=404)
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+    return Response(
+        content=text,
+        media_type="application/x-mpegURL",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
 # ---------------------------------------------------------------- undo
 
 

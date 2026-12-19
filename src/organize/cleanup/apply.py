@@ -27,7 +27,7 @@ from lib import config
 
 from organize.journal import Journal, journal_path
 
-from app.services.journaled import replay_playlist_moves
+from organize.replay import replay_playlist_moves
 
 from .common import resolve_crate
 from .grouping import build_plan, group_files

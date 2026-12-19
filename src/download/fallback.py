@@ -37,14 +37,16 @@ def _read_key() -> Optional[str]:
 
     if sys.platform == "win32":
         import msvcrt
+
         ch = msvcrt.getwch()
-        if ch in ('\x00', '\xe0'):  # function/arrow key prefix
+        if ch in ("\x00", "\xe0"):  # function/arrow key prefix
             msvcrt.getwch()  # consume the scan code
             return None
         return ch
     else:
         import tty
         import termios
+
         fd = sys.stdin.fileno()
         old_settings = termios.tcgetattr(fd)
         try:
@@ -62,8 +64,8 @@ def _url_slug(url: str) -> str:
     SoundCloud API-v2 tracks where yt-dlp couldn't extract title/uploader).
     """
     if not url:
-        return ''
-    return url.rstrip('/').split('/')[-1]
+        return ""
+    return url.rstrip("/").split("/")[-1]
 
 
 def _resolve_fallback_display(url, metadata, format):
@@ -76,8 +78,8 @@ def _resolve_fallback_display(url, metadata, format):
     Returns (prompt_artist, prompt_track, predicted_filename, has_meta).
     """
     meta = metadata.get(url) or {}
-    artist = meta.get('artist', '')
-    track = meta.get('track', '')
+    artist = meta.get("artist", "")
+    track = meta.get("track", "")
     has_meta = bool(artist and track)
     if not has_meta:
         if not metadata:
@@ -87,7 +89,7 @@ def _resolve_fallback_display(url, metadata, format):
         else:
             print(f"  Warning: missing artist/track metadata for {url}")
         predicted = f"{_url_slug(url) or 'unknown'}.{format}"
-        return '', url, predicted, False
+        return "", url, predicted, False
     return artist, track, predict_output_filename(artist, track, format), True
 
 
@@ -113,26 +115,24 @@ def _read_fallback_input(artist: str, track: str) -> Tuple[str, Optional[str]]:
 
     # Not a TTY: fall back to click.prompt for the whole line.
     prompt = (
-        f"Enter a URL or local file path to download '{artist} - {track}' instead "
-        f"(Enter to skip, Backspace to mark as lost): "
+        f"Enter a URL or local file path to download '{artist} - {track}' instead (Enter to skip, Backspace to mark as lost): "
     )
     try:
-        user_input = click.prompt(prompt.strip(), default='', show_default=False)
-    except (EOFError, click.exceptions.Abort):
-        return ('abort', None)
+        user_input = click.prompt(prompt.strip(), default="", show_default=False)
+    except EOFError, click.exceptions.Abort:
+        return ("abort", None)
     if not user_input:
-        return ('skip', None)
-    return ('url', user_input)
+        return ("skip", None)
+    return ("url", user_input)
 
 
 def _read_fallback_tty(artist: str, track: str) -> Optional[Tuple[str, Optional[str]]]:
     """Read input from a TTY key-by-key. Returns (action, value), or None when
     stdin is not a TTY and the caller should fall back to click.prompt."""
     prompt = (
-        f"Enter a URL or local file path to download '{artist} - {track}' instead "
-        f"(Enter to skip, Backspace to mark as lost): "
+        f"Enter a URL or local file path to download '{artist} - {track}' instead (Enter to skip, Backspace to mark as lost): "
     )
-    print(prompt, end='', flush=True)
+    print(prompt, end="", flush=True)
 
     chars: List[str] = []
     while True:
@@ -140,38 +140,38 @@ def _read_fallback_tty(artist: str, track: str) -> Optional[Tuple[str, Optional[
         if ch is None:
             return None  # not a TTY: let the caller fall back to click.prompt
 
-        if ch in ('\r', '\n'):
+        if ch in ("\r", "\n"):
             # Enter key
             print()
             if chars:
-                return ('url', ''.join(chars))
-            return ('skip', None)
+                return ("url", "".join(chars))
+            return ("skip", None)
 
-        if ch in ('\x08', '\x7f'):
+        if ch in ("\x08", "\x7f"):
             # Backspace key
             if chars:
                 chars.pop()
-                print('\b \b', end='', flush=True)
+                print("\b \b", end="", flush=True)
                 continue
             # Backspace on an empty line = mark as lost
             print()
-            return ('lost', None)
+            return ("lost", None)
 
-        if ch == '\x03':
+        if ch == "\x03":
             # Ctrl+C — abort, skip all remaining
             print()
-            return ('abort', None)
+            return ("abort", None)
 
-        if ch == '\x1b':
+        if ch == "\x1b":
             # ESC — skip all remaining prompts
             print()
-            return ('abort', None)
+            return ("abort", None)
 
         # Regular character: echo and accumulate. Skip other control chars.
         if ord(ch) < 32:
             continue
         chars.append(ch)
-        print(ch, end='', flush=True)
+        print(ch, end="", flush=True)
 
 
 def _write_lost_song(lost_songs_path: str, row_dict: Dict[str, str]) -> None:
@@ -186,19 +186,25 @@ def _write_lost_song(lost_songs_path: str, row_dict: Dict[str, str]) -> None:
         row_dict: Full row data from unmatched.csv for this track.
     """
     fieldnames = [
-        'playlist_name', 'track_id', 'track_name', 'artist_names',
-        'album_name', 'tier_tried', 'spotify_url', 'lost_at',
+        "playlist_name",
+        "track_id",
+        "track_name",
+        "artist_names",
+        "album_name",
+        "tier_tried",
+        "spotify_url",
+        "lost_at",
     ]
     row = dict(row_dict)
-    row['lost_at'] = date.today().isoformat()
+    row["lost_at"] = date.today().isoformat()
 
     file_exists = os.path.exists(lost_songs_path) and os.path.getsize(lost_songs_path) > 0
 
-    with open(lost_songs_path, 'a', encoding='utf-8-sig', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction='ignore')
+    with open(lost_songs_path, "a", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
         if not file_exists:
             writer.writeheader()
-        writer.writerow({k: row.get(k, '') for k in fieldnames})
+        writer.writerow({k: row.get(k, "") for k in fieldnames})
 
 
 def _read_csv_rows(csv_path: str) -> Dict[str, Dict[str, str]]:
@@ -209,11 +215,11 @@ def _read_csv_rows(csv_path: str) -> Dict[str, Dict[str, str]]:
     """
     rows: Dict[str, Dict[str, str]] = {}
     try:
-        with open(csv_path, 'r', encoding='utf-8-sig', newline='') as f:
+        with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
             first_line = f.readline()
             f.seek(0)
-            delimiter = ','
-            for d in (',', ';', '\t', '|'):
+            delimiter = ","
+            for d in (",", ";", "\t", "|"):
                 if d in first_line:
                     delimiter = d
                     break
@@ -221,7 +227,7 @@ def _read_csv_rows(csv_path: str) -> Dict[str, Dict[str, str]]:
             if reader.fieldnames:
                 reader.fieldnames = [name.strip() for name in reader.fieldnames]
             for row in reader:
-                url = (row.get('spotify_url') or '').strip()
+                url = (row.get("spotify_url") or "").strip()
                 if url:
                     rows[url] = row
     except Exception:
@@ -241,18 +247,18 @@ def _remove_from_unmatched_csv(unmatched_csv_path: str, url: str) -> None:
     rows: List[Dict[str, str]] = []
     fieldnames: Optional[List[str]] = None
 
-    with open(unmatched_csv_path, 'r', encoding='utf-8-sig', newline='') as f:
+    with open(unmatched_csv_path, "r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         fieldnames = list(reader.fieldnames or [])
         for row in reader:
-            if (row.get('spotify_url') or '').strip() != url:
+            if (row.get("spotify_url") or "").strip() != url:
                 rows.append(row)
 
     if not fieldnames:
         return
 
-    tmp = unmatched_csv_path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8-sig', newline='') as f:
+    tmp = unmatched_csv_path + ".tmp"
+    with open(tmp, "w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
@@ -267,10 +273,10 @@ def _log_urls(filename: str, urls: List[str], reason: Optional[str] = None) -> N
         urls: List of URLs to log
         reason: Optional reason for the failure
     """
-    with open(filename, 'a', encoding='utf-8') as f:
+    with open(filename, "a", encoding="utf-8") as f:
         for url in urls:
             line = f"{url}  # {reason}" if reason else url
-            f.write(line + '\n')
+            f.write(line + "\n")
 
 
 def _read_lost_song_urls(lost_songs_path: str) -> set:
@@ -316,6 +322,7 @@ def filter_manual_linked_urls(urls, library_root=None):
     # (e.g. CJK / Hangul character differences between stored path and file).
     try:
         from lib.catalog.indexer import get_index
+
         catalog = get_index(root)
     except Exception:
         catalog = None
@@ -341,9 +348,7 @@ def apply_lost_song_filter(urls, metadata, url_file):
     """
     if not url_file:
         return urls, metadata, len(urls)
-    lost_songs_path = os.path.join(
-        os.path.dirname(os.path.abspath(url_file)), "lost-songs.csv"
-    )
+    lost_songs_path = os.path.join(os.path.dirname(os.path.abspath(url_file)), "lost-songs.csv")
     lost_urls = _read_lost_song_urls(lost_songs_path)
     if not lost_urls:
         return urls, metadata, len(urls)
@@ -384,6 +389,7 @@ def process_fallback(
     overwrite_errors: bool,
     cookies_from_browser: Optional[str],
     resolved_ffmpeg: str,
+    cookie_file: Optional[str] = None,
     library_index: Optional[Dict[str, Any]] = None,
     unmatched_csv_path: Optional[str] = None,
 ) -> tuple[List[str], List[str], bool]:
@@ -417,37 +423,44 @@ def process_fallback(
     lost_songs_path: Optional[str] = None
     if unmatched_csv_path:
         rows_by_url = _read_csv_rows(unmatched_csv_path)
-        lost_songs_path = os.path.join(
-            os.path.dirname(os.path.abspath(unmatched_csv_path)), "lost-songs.csv"
-        )
+        lost_songs_path = os.path.join(os.path.dirname(os.path.abspath(unmatched_csv_path)), "lost-songs.csv")
 
     for url in batch:
         fallback_succeeded, fallback_failed, fallback_skipped, fallback_lost, skip_all_remaining = _process_fallback_url(
-            url, metadata, format, output_dir,
-            overwrite_errors, cookies_from_browser, resolved_ffmpeg, library_index,
-            rows_by_url.get(url, {}), lost_songs_path, unmatched_csv_path,
-            fallback_succeeded, fallback_failed, fallback_skipped, fallback_lost, skip_all_remaining
+            url,
+            metadata,
+            format,
+            output_dir,
+            overwrite_errors,
+            cookies_from_browser,
+            cookie_file,
+            resolved_ffmpeg,
+            library_index,
+            rows_by_url.get(url, {}),
+            lost_songs_path,
+            unmatched_csv_path,
+            fallback_succeeded,
+            fallback_failed,
+            fallback_skipped,
+            fallback_lost,
+            skip_all_remaining,
         )
 
         if skip_all_remaining:
             # Mark any remaining URLs as skipped
-            remaining = batch[batch.index(url) + 1:]
+            remaining = batch[batch.index(url) + 1 :]
             for remaining_url in remaining:
                 fallback_skipped.append(remaining_url)
             break
 
     # Determine if batch succeeded via fallback
     # No failures, no skips, and no lost marks means the batch fully succeeded
-    batch_succeeded_via_fallback = (
-        len(fallback_failed) == 0
-        and len(fallback_skipped) == 0
-        and len(fallback_lost) == 0
-    )
+    batch_succeeded_via_fallback = len(fallback_failed) == 0 and len(fallback_skipped) == 0 and len(fallback_lost) == 0
 
     if fallback_failed:
         print(f"  Fallback failed for {len(fallback_failed)} URL(s) in batch.")
         # Log the failed URLs (only genuine failures, not intentional skips/lost)
-        _log_urls('soft_failures.txt', fallback_failed, reason='fallback_failed')
+        _log_urls("soft_failures.txt", fallback_failed, reason="fallback_failed")
     if fallback_lost:
         print(f"  Marked {len(fallback_lost)} URL(s) as lost (added to lost-songs.csv, removed from unmatched.csv).")
     elif fallback_skipped:
@@ -462,10 +475,25 @@ def process_fallback(
     return fallback_succeeded, total_failed, batch_succeeded_via_fallback
 
 
-def _process_fallback_url(url, metadata, format, output_dir,
-                         overwrite_errors, cookies_from_browser, resolved_ffmpeg, library_index,
-                         row_dict, lost_songs_path, unmatched_csv_path,
-                         fallback_succeeded, fallback_failed, fallback_skipped, fallback_lost, skip_all_remaining):
+def _process_fallback_url(
+    url,
+    metadata,
+    format,
+    output_dir,
+    overwrite_errors,
+    cookies_from_browser,
+    cookie_file,
+    resolved_ffmpeg,
+    library_index,
+    row_dict,
+    lost_songs_path,
+    unmatched_csv_path,
+    fallback_succeeded,
+    fallback_failed,
+    fallback_skipped,
+    fallback_lost,
+    skip_all_remaining,
+):
     """Process a single URL in the fallback batch.
 
     Args:
@@ -488,8 +516,8 @@ def _process_fallback_url(url, metadata, format, output_dir,
         fallback_lost, skip_all_remaining)
     """
     meta = metadata.get(url) or {}
-    artist = meta.get('artist', '')
-    track = meta.get('track', '')
+    artist = meta.get("artist", "")
+    track = meta.get("track", "")
 
     # If user chose to skip all remaining, skip this URL without prompting
     if skip_all_remaining:
@@ -512,14 +540,14 @@ def _process_fallback_url(url, metadata, format, output_dir,
     # Get user input for fallback source
     action, user_input = _read_fallback_input(prompt_artist, prompt_track)
 
-    if action == 'abort':
+    if action == "abort":
         # Ctrl+C: skip all remaining downloads
         skip_all_remaining = True
         print("  Skipping all remaining downloads.")
         fallback_skipped.append(url)
         return fallback_succeeded, fallback_failed, fallback_skipped, fallback_lost, skip_all_remaining
 
-    if action == 'lost':
+    if action == "lost":
         # Backspace: mark as lost — append to lost-songs.csv and remove from unmatched.csv
         print(f"  Marking '{prompt_artist} - {prompt_track}' as lost.")
         if lost_songs_path and row_dict:
@@ -529,23 +557,46 @@ def _process_fallback_url(url, metadata, format, output_dir,
         fallback_lost.append(url)
         return fallback_succeeded, fallback_failed, fallback_skipped, fallback_lost, skip_all_remaining
 
-    if action == 'skip':
+    if action == "skip":
         print(f"  Skipping fallback for '{prompt_artist} - {prompt_track}'.")
         fallback_skipped.append(url)
         return fallback_succeeded, fallback_failed, fallback_skipped, fallback_lost, skip_all_remaining
 
     # action == 'url': process the user input (URL or local file)
     fallback_succeeded, fallback_failed = _process_fallback_input(
-        user_input, prompt_artist, prompt_track, format, output_dir, overwrite_errors,
-        cookies_from_browser, resolved_ffmpeg, fallback_succeeded, fallback_failed, url, predicted
+        user_input,
+        prompt_artist,
+        prompt_track,
+        format,
+        output_dir,
+        overwrite_errors,
+        cookies_from_browser,
+        cookie_file,
+        resolved_ffmpeg,
+        fallback_succeeded,
+        fallback_failed,
+        url,
+        predicted,
     )
 
     return fallback_succeeded, fallback_failed, fallback_skipped, fallback_lost, skip_all_remaining
 
 
-def _process_fallback_input(user_input, artist, track, format, output_dir,
-                           overwrite_errors, cookies_from_browser, resolved_ffmpeg,
-                           fallback_succeeded, fallback_failed, url, predicted):
+def _process_fallback_input(
+    user_input,
+    artist,
+    track,
+    format,
+    output_dir,
+    overwrite_errors,
+    cookies_from_browser,
+    cookie_file,
+    resolved_ffmpeg,
+    fallback_succeeded,
+    fallback_failed,
+    url,
+    predicted,
+):
     """Process the user input (URL or local file) for fallback.
 
     Args:
@@ -567,32 +618,46 @@ def _process_fallback_input(user_input, artist, track, format, output_dir,
     import os
 
     # Determine if input is a URL or file path
-    if user_input.startswith(('http://', 'https://')):
-        # Treat as URL, download via ytdl but use original metadata for naming
+    if user_input.startswith(("http://", "https://")):
+        # Treat as URL, download via ytdl using the Spotify-style predicted
+        # filename so the pre-skip check can find it on the next run (P-16).
         print(f"  Downloading via ytdl from URL: {user_input}")
 
         ytdl_success = download_ytdl(
             user_input,
             output_dir=resolve_output_dir(output_dir),
             audio_format=format,
-            audio_quality='0',
+            audio_quality="0",
             embed_thumbnail=True,
             overwrite=overwrite_errors,
             verbose=False,
             metadata_only=False,
             cookies_from_browser=cookies_from_browser,
+            cookie_file=cookie_file,
             ffmpeg_path=resolved_ffmpeg,
+            output_filename=predicted,
         )
 
         if ytdl_success:
             print("  Successfully downloaded via ytdl.")
+            # Record a manual link so the next run skips this URL instead of
+            # re-prompting (P-16: record the URL in .manual_links.json).
+            crate = archive_path()
+            downloaded = os.path.join(resolve_output_dir(output_dir), predicted)
+            try:
+                rel = manual_links.add_link(url, downloaded, artist=artist, title=track, library_root=crate)
+                print(f"  Linked fallback download: {rel}")
+            except manual_links.OutsideCrate:
+                print("  (download outside crate - not linked, will be re-prompted next run)")
+            except (manual_links.LinksError, manual_links.LinkRejected) as e:
+                print(f"  (fallback download not linked: {e})")
             fallback_succeeded.append(url)
         else:
             print("  ytdl download failed.")
             fallback_failed.append(url)
     else:
         # Treat as local file path (strip the quotes Explorer's "Copy as path" adds)
-        local = os.path.expanduser(user_input.strip().strip('"\''))
+        local = os.path.expanduser(user_input.strip().strip("\"'"))
         if not os.path.isfile(local):
             print(f"  Local file not found: {local}")
             fallback_failed.append(url)

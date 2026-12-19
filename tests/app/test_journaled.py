@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 
-from app.services.journaled import replay_playlist_moves
+from organize.replay import replay_playlist_moves
 
 
 def _write_journal(crate, records, seed_cursor=True):

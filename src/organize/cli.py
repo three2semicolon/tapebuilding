@@ -137,16 +137,18 @@ def preimport_cmd(input_dir, crate, apply, no_merge_existing, no_tag_write, verb
               help="don't merge incoming tracks into existing crate album folders.")
 @click.option('--verbose', '-v', is_flag=True,
               help='print every staging move + the beets commands.')
+@click.option('--stats', 'stats', is_flag=True,
+              help='print library summary stats after import.')
 @click.option('--export-csv', 'export_csv', is_flag=True,
-              help='export library index to library.csv and exit.')
+              help='export library index to library.csv after import.')
 @click.option('--csv-path', 'csv_path', type=click.Path(),
               help='custom path for --export-csv output.')
 def import_cmd(input_dir, output_dir, dry_run, only_pass, timid,
-               no_preimport, no_merge_existing, verbose, export_csv, csv_path):
+               no_preimport, no_merge_existing, verbose, stats, export_csv, csv_path):
     """two-pass beets importer: albums then singletons."""
     resolved_output = output_dir or resolve('ARCHIVE_PATH', required=True)
 
-    if export_csv:
+    if export_csv and not input_dir:
         success = export_library_csv(resolved_output, csv_path)
         sys.exit(0 if success else 1)
 
@@ -163,6 +165,8 @@ def import_cmd(input_dir, output_dir, dry_run, only_pass, timid,
         no_preimport=no_preimport,
         no_merge_existing=no_merge_existing,
         verbose=verbose,
+        stats=stats,
+        export_csv=export_csv,
     )
     if not success.get('ok', False):
         sys.exit(1)

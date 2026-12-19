@@ -204,7 +204,7 @@ def _run_download(job, url, organize=""):
     elif "spotify.com" in url or url.startswith("spotify:"):
         from download.spotify.spotify_download import download_spotify
         job["log"].append("routing to download_spotify (spotdl)")
-        ok = download_spotify(urls=[url], output_dir=unorganized_dir)
+        ok = download_spotify(urls=[url], output_dir=unorganized_dir, debug=True, verbose=True)
     else:
         from download.ytdl import download_ytdl
         job["log"].append("routing to download_ytdl (yt-dlp)")

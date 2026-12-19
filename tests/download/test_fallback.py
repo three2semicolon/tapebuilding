@@ -141,7 +141,9 @@ class TestProcessFallback:
                     verbose=False,
                     metadata_only=False,
                     cookies_from_browser=None,
+                    cookie_file=None,
                     ffmpeg_path="/usr/bin/ffmpeg",
+                    output_filename="Artist 1 - Track 1.mp3",
                 )
 
     def test_process_fallback_spotify_user_provides_local_file(self, tmp_path):

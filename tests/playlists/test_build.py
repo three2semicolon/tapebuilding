@@ -597,6 +597,122 @@ class TestBuildPlaylistsOrchestration:
         assert {r["track_id"] for r in unmatched_rows} == {"t2"}  # only P1's unmatched track
 
 
+# --- M-8: guard against wiping a good playlist on zero matches -------------
+
+class TestM8RescrapeZeroMatchGuard:
+    """M-8: when rescrape=True and Spotify reports track_count > 0 for a
+    playlist that matches zero tracks, don't write an empty .m3u8 (it would
+    wipe a playlist that Spotify still has tracks for - likely an API hiccup
+    or rate limit). Only write empty when track_count == 0 (genuinely empty).
+    """
+
+    def _fixture_dirs(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("SPOTIFY_USER_ID", raising=False)
+        exports = tmp_path / "exports"
+        exports.mkdir()
+        playlists_path = tmp_path / "playlists"
+        playlists_path.mkdir()
+        crate = tmp_path / "crate"
+        crate.mkdir()
+        (exports / "playlists.csv").write_text(
+            PLAYLISTS_HEADER
+            + "P1,Playlist One,,me,,True,2,url1\n"   # track_count > 0, gets 1 match
+            + "P2,Playlist Two,,me,,True,1,url2\n"   # track_count > 0, zero matches -> guard
+            + "P3,Playlist Three,,me,,True,0,url3\n", # track_count == 0, zero matches -> write empty
+            encoding="utf-8",
+        )
+        (exports / "playlist_tracks.csv").write_text(
+            "playlist_id,track_id,track_name,artist_names,album_name,spotify_url\n"
+            "P1,t1,Song A,Artist A,Album A,u1\n"
+            "P2,t2,Song B,Artist B,Album B,u2\n"
+            "P3,t3,Song C,Artist C,Album C,u3\n",
+            encoding="utf-8",
+        )
+        return exports, playlists_path, crate
+
+    def _wire_common(self, monkeypatch, m3u8_calls):
+        monkeypatch.setattr(build_module, "get_index", lambda *a, **kw: "INDEX")
+        monkeypatch.setattr(build_module, "MatchIndex", lambda index, **kw: index)
+        monkeypatch.setattr(build_module, "safe_name", lambda name: name)
+        # skip the real Spotify rescrape/export so our fixture playlists.csv is used
+        monkeypatch.setattr(build_module, "_handle_rescrape", lambda *a, **kw: None)
+
+        def fake_match_rows(rows, index=None, verbose=False):
+            # P1's t1 matches; P2's t2 and P3's t3 don't match
+            return [self._matched(r) if r["track_id"] == "t1" else self._unmatched(r)
+                    for r in rows]
+
+        monkeypatch.setattr(build_module, "match_rows", fake_match_rows)
+
+        def fake_write_m3u8(path, entries, source=None, edited=False):
+            m3u8_calls.append((path, entries, source))
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("stub")
+        monkeypatch.setattr(build_module, "write_m3u8", fake_write_m3u8)
+
+    @staticmethod
+    def _matched(row):
+        return {"row": row, "path": f"/crate/{row['track_id']}.mp3", "length": 200, "tier": 1}
+
+    @staticmethod
+    def _unmatched(row):
+        return {"row": row, "path": None, "length": 0, "tier": 6}
+
+    def test_rescrape_true_skips_zero_match_playlist_with_tracks_reported(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """rescrape=True + track_count>0 + zero matches -> do NOT write,
+        warn instead (M-8 guard)."""
+        exports, playlists_path, crate = self._fixture_dirs(tmp_path, monkeypatch)
+        m3u8_calls = []
+        self._wire_common(monkeypatch, m3u8_calls)
+
+        build_playlists(apply=True, rescrape=True,
+                         playlists_path=str(playlists_path),
+                         archive_path=str(crate), exports_dir=str(exports))
+
+        written_paths = {p for p, _, _ in m3u8_calls}
+        assert os.path.join(str(playlists_path), "Playlist One.m3u8") in written_paths  # P1 matched -> written
+        assert os.path.join(str(playlists_path), "Playlist Two.m3u8") not in written_paths  # P2 guarded
+        out = capsys.readouterr().out
+        assert "zero matches but Spotify reports" in out
+        assert "Playlist Two" in out
+
+    def test_rescrape_true_writes_empty_when_track_count_is_zero(
+        self, tmp_path, monkeypatch
+    ):
+        """rescrape=True + track_count==0 + zero matches -> DO write empty
+        (genuinely empty playlist, M-7 behaviour preserved)."""
+        exports, playlists_path, crate = self._fixture_dirs(tmp_path, monkeypatch)
+        m3u8_calls = []
+        self._wire_common(monkeypatch, m3u8_calls)
+
+        build_playlists(apply=True, rescrape=True,
+                         playlists_path=str(playlists_path),
+                         archive_path=str(crate), exports_dir=str(exports))
+
+        written_paths = {p for p, _, _ in m3u8_calls}
+        assert os.path.join(str(playlists_path), "Playlist Three.m3u8") in written_paths
+
+    def test_rescrape_false_still_writes_empty_for_zero_match(
+        self, tmp_path, monkeypatch
+    ):
+        """rescrape=False (default) + zero matches -> still write empty
+        (M-7 behaviour preserved regardless of track_count)."""
+        exports, playlists_path, crate = self._fixture_dirs(tmp_path, monkeypatch)
+        m3u8_calls = []
+        self._wire_common(monkeypatch, m3u8_calls)
+
+        build_playlists(apply=True,
+                         playlists_path=str(playlists_path),
+                         archive_path=str(crate), exports_dir=str(exports))
+
+        written_paths = {p for p, _, _ in m3u8_calls}
+        assert os.path.join(str(playlists_path), "Playlist Two.m3u8") in written_paths  # P2 written despite track_count>0
+        assert os.path.join(str(playlists_path), "Playlist Three.m3u8") in written_paths  # P3 written too
+
+
 # --- plan_playlist ----------------------------------------------------------
 
 class TestPlanPlaylist:
