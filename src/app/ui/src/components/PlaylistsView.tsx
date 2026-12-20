@@ -3,9 +3,11 @@
  */
 
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, playlistDisplayName, type Playlist } from '@/services/api'
 import { useLocalStorageState } from '@/utils/useLocalStorageState'
+import { filterPlaylists, isBlankQuery } from '@/utils/playlistFilter'
 import { LayoutGrid, List } from 'lucide-react'
 import { PlaylistCard } from './PlaylistCard'
 import { PlaylistRow } from './PlaylistRow'
@@ -35,6 +37,23 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
   })
 
   const playlists: Playlist[] = data?.playlists ?? []
+
+  // The filter lives in the URL (?q=), so going back from a playlist keeps it.
+  // Replace, not push: typing shouldn't fill the history.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const filter = searchParams.get('q') ?? ''
+  const setFilter = (q: string) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (q) next.set('q', q)
+        else next.delete('q')
+        return next
+      },
+      { replace: true }
+    )
+  const filtering = !isBlankQuery(filter)
+  const visible = filterPlaylists(playlists, filter) as Playlist[]
 
   const handleCreate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
@@ -81,6 +100,15 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
       <div className="page-header">
         <h2>playlists</h2>
         <div className="page-actions">
+          <input
+            type="search"
+            className="playlist-filter"
+            aria-label="Filter playlists"
+            placeholder="filter playlists"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setFilter('') }}
+          />
           <button
             className="btn small secondary"
             onClick={toggleLayout}
@@ -112,8 +140,14 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
         </form>
       </div>
 
+      {filtering && (
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+          {visible.length} of {playlists.length} playlist{playlists.length !== 1 ? 's' : ''}
+        </div>
+      )}
+
       <div className={layout === 'list' ? 'playlist-rows' : 'playlists-grid'}>
-        {playlists.map((pl) =>
+        {visible.map((pl) =>
           layout === 'list' ? (
             <PlaylistRow
               key={pl.name}
@@ -133,6 +167,14 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
         {playlists.length === 0 && (
           <div className="muted" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 24 }}>
             no playlists yet. create one above.
+          </div>
+        )}
+        {playlists.length > 0 && visible.length === 0 && (
+          <div className="muted" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 24 }}>
+            no playlists match &ldquo;{filter.trim()}&rdquo;.{' '}
+            <button className="btn small secondary" onClick={() => setFilter('')}>
+              clear filter
+            </button>
           </div>
         )}
       </div>
