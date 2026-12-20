@@ -16,7 +16,7 @@ import { SyncPreviewPanel } from './SyncPreviewPanel'
 import { Icon } from './ui/Icon'
 import { LayoutGrid, List, SortAsc, SortDesc, RefreshCw } from 'lucide-react'
 import { usePlayerStore } from '@/store/usePlayerStore'
-import { ToastShowOptions } from '@/components/ui/Toast'
+import { type ToastShowOptions } from '@/components/ui/Toast'
 import {
   useSelectedPaths,
   useSelectionStore,
@@ -32,7 +32,6 @@ interface LibraryViewProps {
 export function LibraryView({
   showToast,
   toastError,
-  confirm,
   prompt,
 }: LibraryViewProps) {
   const navigate = useNavigate()
@@ -323,7 +322,7 @@ export function LibraryView({
       if (!album) return
       navigate(`/library?album=${encodeURIComponent(album)}`)
     },
-    onEditTags: (paths: string[]) => {
+    onEditTags: (_paths: string[]) => {
       const track = tracks.find((t) => t.path && selectedPaths.has(t.path))
       if (!track?.path) return
       setEditTagsPath(track.path)
@@ -334,6 +333,7 @@ export function LibraryView({
       toastError?.('Link to file not yet available in library view.')
     },
     onDetach: () => {},
+    onRelink: () => {},
     onReattach: () => {},
   }
 
@@ -586,7 +586,6 @@ export function LibraryView({
                 trackMembership={membership}
               />
             }
-            showPlaylistColumn={true}
             membership={membership}
             playingCrateRel={playingCrateRel}
             playlist={null}

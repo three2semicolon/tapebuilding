@@ -3,10 +3,10 @@
  * Polls /api/jobs every 2 seconds while a job is running.
  */
 
-import { useQuery, useState } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { api, type Job } from '@/services/api'
 import { useInterval } from '@/utils/useInterval'
-import { useToast } from '@/components/ui/Toast'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface JobsViewProps {
@@ -15,7 +15,7 @@ interface JobsViewProps {
   toastError?: (message: string, duration?: number) => string
 }
 
-export function JobsView({ onRefresh, showToast, toastError }: JobsViewProps) {
+export function JobsView({ onRefresh, toastError }: JobsViewProps) {
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['jobs'],

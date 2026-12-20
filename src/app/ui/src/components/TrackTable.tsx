@@ -31,11 +31,10 @@ import { Icon } from './ui/Icon'
 import { MoreVertical } from 'lucide-react'
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
-import { MenuCallbacks, MenuItems } from './TrackMenu'
+import { type MenuCallbacks, MenuItems } from './TrackMenu'
 
 const ContextMenu = ContextMenuPrimitive.Root
 const ContextMenuTrigger = ContextMenuPrimitive.Trigger
-const ContextMenuContent = ContextMenuPrimitive.Content
 
 const DropdownMenuRoot = DropdownMenuPrimitive.Root
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
@@ -59,8 +58,6 @@ interface TrackTableProps {
   onReorder?: (fromIndex: number, toIndex: number) => void
   rowHeight?: number
   overscan?: number
-  /** Show the "in playlists" column */
-  showPlaylistColumn?: boolean
   /** path -> playlist names, for the "appears in" column */
   membership?: Record<string, string[]>
   /** crate-relative path of the currently playing track, for row highlight */
@@ -89,12 +86,12 @@ function rowKey(track: TrackRow): string {
 
 /** Crate-relative path of a track, for matching against `playingCrateRel`. */
 function crateRelOf(track: TrackRow): string | null {
-  return track.crate_rel ?? track.rel ?? track.path ?? null
+  return 'rel' in track ? track.rel ?? track.path ?? null : track.crate_rel ?? track.path ?? null
 }
 
 /** Crate-relative path usable for cover-art URLs (never an absolute path). */
 function coverRelOf(track: TrackRow): string | null {
-  return track.crate_rel ?? track.rel ?? null
+  return 'rel' in track ? track.rel ?? null : track.crate_rel ?? null
 }
 
 export function TrackTable({
@@ -108,7 +105,6 @@ export function TrackTable({
   onReorder,
   rowHeight = 32,
   overscan = 10,
-  showPlaylistColumn = false,
   membership,
   playingCrateRel = null,
   disabled = false,
@@ -128,7 +124,7 @@ export function TrackTable({
   const selectedPaths = useMemo(() => Array.from(selectedSet), [selectedSet])
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { distance: 6 }),
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor)
   )
 
@@ -296,7 +292,6 @@ export function TrackTable({
                   onClick={(e) => handleRowClick(e, item.index, track)}
                   onRowClick={onRowClick}
                   onSelectionChange={handleSelectionChange}
-                  showPlaylistColumn={showPlaylistColumn}
                   memberships={membership?.[track.path ?? ''] ?? []}
                   disabled={disabled}
                 />
@@ -327,7 +322,6 @@ interface SortableTrackRowProps {
   onClick: (e: React.MouseEvent) => void
   onRowClick?: (track: TrackRow) => void
   onSelectionChange?: (paths: string[]) => void
-  showPlaylistColumn: boolean
   memberships: string[]
   disabled: boolean
 }
@@ -344,7 +338,6 @@ function SortableTrackRow({
   selectedPaths,
   playlist,
   menuActions,
-  showPlaylistColumn,
   memberships,
   disabled,
 }: SortableTrackRowProps) {
@@ -483,13 +476,13 @@ function SortableTrackRow({
                 <MoreVertical size={12} strokeWidth={2} />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="track-menu" collisionPadding>
+            <DropdownMenuContent className="track-menu">
               <MenuItems
                 P={DropdownMenuPrimitive}
                 selectedPaths={selectedPaths}
                 playlist={playlist}
                 playlists={[]}
-                trackMembership={membership ? { [track.path ?? '']: memberships } : {}}
+                trackMembership={memberships.length ? { [track.path ?? '']: memberships } : {}}
                 {...menuActions}
               />
             </DropdownMenuContent>

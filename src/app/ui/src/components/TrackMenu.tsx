@@ -23,18 +23,7 @@ import {
   Trash2,
 } from 'lucide-react'
 
-const ContextMenu = ContextMenuPrimitive.Root
 const ContextMenuContent = ContextMenuPrimitive.Content
-const ContextMenuItem = ContextMenuPrimitive.Item
-const ContextMenuLabel = ContextMenuPrimitive.Label
-const ContextMenuSeparator = ContextMenuPrimitive.Separator
-const ContextMenuSub = ContextMenuPrimitive.Sub
-const ContextMenuSubContent = ContextMenuPrimitive.SubContent
-const ContextMenuSubTrigger = ContextMenuPrimitive.SubTrigger
-
-const DropdownMenuRoot = DropdownMenuPrimitive.Root
-const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
-const DropdownMenuContent = DropdownMenuPrimitive.Content
 
 export interface MenuCallbacks {
   onAddToPlaylist: (paths: string[], playlistName: string) => void
@@ -71,7 +60,7 @@ interface MenuItemsProps extends TrackMenuProps {
   P: typeof ContextMenuPrimitive | typeof DropdownMenuPrimitive
 }
 
-function MenuItems({ P, ...props }: MenuItemsProps) {
+export function MenuItems({ P, ...props }: MenuItemsProps) {
   const Item = P.Item
   const Sub = P.Sub
   const SubContent = P.SubContent
@@ -336,7 +325,6 @@ export function TrackMenu({
   return (
     <ContextMenuContent
       className="track-menu"
-      collisionPadding
       style={{
         minWidth: 220,
         maxHeight: 'var(--radix-context-menu-content-available-height)',

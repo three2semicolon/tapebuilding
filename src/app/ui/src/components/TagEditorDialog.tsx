@@ -9,7 +9,6 @@ import { api } from '@/services/api'
 
 const Dialog = DialogPrimitive.Root
 const DialogContent = DialogPrimitive.Content
-const DialogHeader = DialogPrimitive.Header
 const DialogTitle = DialogPrimitive.Title
 const DialogDescription = DialogPrimitive.Description
 
@@ -79,10 +78,10 @@ export function TagEditorDialog({
           boxShadow: '5px 5px 0 var(--accent-dark)',
         }}
       >
-        <DialogHeader>
+        <div>
           <DialogTitle>Edit tags</DialogTitle>
           <DialogDescription>{path}</DialogDescription>
-        </DialogHeader>
+        </div>
         <form
           onSubmit={handleSave}
           style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}

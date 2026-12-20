@@ -21,7 +21,7 @@ import { AudioPlayer } from './AudioPlayer'
 import { TagEditorDialog } from './TagEditorDialog'
 import { MultiSelectBar } from './MultiSelectBar'
 import { usePlayerStore } from '@/store/usePlayerStore'
-import { ToastShowOptions } from '@/components/ui/Toast'
+import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface PlaylistDetailViewProps {
   onGoToArtist?: (artist: string) => void
@@ -340,7 +340,6 @@ export function PlaylistDetailView({
         }
         return
       }
-      const entries = playlist?.entries.filter((e) => paths.includes(e.path!)) ?? []
       try {
         await api.applyOps(playlistName, [{ op: 'add', paths }])
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
@@ -466,7 +465,7 @@ export function PlaylistDetailView({
     onGoToAlbum?.(_artist, album)
   }, [onGoToAlbum])
 
-  const handleEditTags = useCallback((paths: string[]) => {
+  const handleEditTags = useCallback((_paths: string[]) => {
     const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
     if (!track?.path) return
     setEditTagsPath(track.path)
@@ -765,7 +764,6 @@ export function PlaylistDetailView({
                 isDetached={playlist.kind === 'detached'}
               />
             }
-            showPlaylistColumn={false}
             membership={membership}
             playingCrateRel={playingCrateRel}
             disabled={false}
@@ -794,7 +792,6 @@ export function PlaylistDetailView({
                     isDetached={playlist.kind === 'detached'}
                   />
                 }
-                showPlaylistColumn={false}
                 membership={membership}
                 playingCrateRel={playingCrateRel}
                 playlist={name}

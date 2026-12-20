@@ -5,7 +5,7 @@
 
 import { useState } from 'react'
 import { api } from '@/services/api'
-import { useToast, type ToastShowOptions } from '@/components/ui/Toast'
+import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface DownloadViewProps {
   onBack: () => void
@@ -13,7 +13,7 @@ interface DownloadViewProps {
   toastError?: (message: string, duration?: number) => string
 }
 
-export function DownloadView({ onBack, showToast, toastError }: DownloadViewProps) {
+export function DownloadView({ onBack, toastError }: DownloadViewProps) {
   const [url, setUrl] = useState('')
   const [organize, setOrganize] = useState(false)
   const [submitting, setSubmitting] = useState(false)

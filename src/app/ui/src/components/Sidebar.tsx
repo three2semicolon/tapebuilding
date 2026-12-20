@@ -12,7 +12,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { api, type Playlist, type FolderNode, type PlaylistNode } from '@/services/api'
 import { SourceBadge } from './ui/SourceBadge'
 import { Icon } from './ui/Icon'
-import { MoreHorizontal, Plus, Library, Play, Clock, Copy, Folder, FolderOpen, ChevronRight, ChevronDown } from 'lucide-react'
+import { MoreHorizontal, Plus, Library, Play, Clock, Copy, Settings, Folder, FolderOpen, ChevronRight, ChevronDown } from 'lucide-react'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface SidebarProps {
@@ -24,12 +24,17 @@ interface SidebarProps {
   prompt?: (title: string, message?: string, defaultValue?: string) => Promise<string | null>
 }
 
-const NAV_ITEMS: { id: 'library' | 'playlists' | 'jobs' | 'download' | 'duplicates'; label: string; icon: React.ComponentType<any> }[] = [
+const NAV_ITEMS: {
+  id: 'library' | 'playlists' | 'jobs' | 'download' | 'duplicates' | 'config';
+  label: string;
+  icon: React.ComponentType<any>;
+}[] = [
   { id: 'library', label: 'library', icon: Library },
   { id: 'playlists', label: 'playlists', icon: Play },
   { id: 'jobs', label: 'jobs', icon: Clock },
   { id: 'download', label: 'download', icon: Plus },
   { id: 'duplicates', label: 'duplicates', icon: Copy },
+  { id: 'config', label: 'config', icon: Settings },
 ]
 
 export function Sidebar({
@@ -58,7 +63,9 @@ export function Sidebar({
   const isNavActive = (id: string) => location.pathname === `/${id}`
   const isPlaylistActive = (name: string) => location.pathname === `/playlist/${encodeURIComponent(name)}`
 
-  const handleNavClick = (id: 'library' | 'playlists' | 'jobs' | 'download' | 'duplicates') => {
+  const handleNavClick = (
+    id: 'library' | 'playlists' | 'jobs' | 'download' | 'duplicates' | 'config',
+  ) => {
     setMenuPlaylist(null)
     navigate(`/${id}`)
   }
@@ -161,12 +168,6 @@ export function Sidebar({
     if (pl.kind === 'synced') items.push({ label: 'Detach', action: () => handleDetach(pl.name) })
     else if (pl.kind === 'detached') items.push({ label: 'Reattach', action: () => handleReattach(pl.name) })
     return items
-  }
-
-  const sourceLabel = (pl: Playlist) => {
-    if (pl.kind === 'synced') return pl.source_id?.startsWith('spotify:') ? 'Spotify' : 'SoundCloud'
-    if (pl.kind === 'detached') return 'Detached'
-    return 'Local'
   }
 
   // Playlist meta keyed by display name (filename minus .m3u8).

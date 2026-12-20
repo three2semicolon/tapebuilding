@@ -10,15 +10,13 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { type LibraryRow } from '@/services/api'
-import { Icon } from './ui/Icon'
 import { MoreVertical } from 'lucide-react'
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
-import { MenuCallbacks, MenuItems } from './TrackMenu'
+import { type MenuCallbacks, MenuItems } from './TrackMenu'
 
 const ContextMenu = ContextMenuPrimitive.Root
 const ContextMenuTrigger = ContextMenuPrimitive.Trigger
-const ContextMenuContent = ContextMenuPrimitive.Content
 
 const DropdownMenuRoot = DropdownMenuPrimitive.Root
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
@@ -197,7 +195,7 @@ export function TrackGrid({
                           <MoreVertical size={12} strokeWidth={2} />
                         </button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent className="track-menu" collisionPadding>
+                      <DropdownMenuContent className="track-menu">
                         <MenuItems
                           P={DropdownMenuPrimitive}
                           selectedPaths={selectedProp}

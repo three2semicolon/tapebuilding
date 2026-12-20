@@ -17,7 +17,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  BrowserRouter,
   Routes,
   Route,
   Navigate,
@@ -30,6 +29,7 @@ import { PlaylistsView } from './PlaylistsView'
 import { PlaylistDetailView } from './PlaylistDetailView'
 import { MatchReviewView } from './MatchReviewView'
 import { DuplicateFinderView } from './DuplicateFinderView'
+import { ConfigView } from './ConfigView'
 import { JobsView } from './JobsView'
 import { DownloadView } from './DownloadView'
 import { useToast, ToastList } from '@/components/ui/Toast'
@@ -43,9 +43,6 @@ interface AppShellProps {
 }
 
 export function AppShell({ className }: AppShellProps) {
-  const [renamePlaylist, setRenamePlaylist] = useState<string | null>(null)
-  const [queueOpen, setQueueOpen] = useState(false)
-
   const navigate = useNavigate()
 
   const { data } = useQuery({
@@ -55,28 +52,17 @@ export function AppShell({ className }: AppShellProps) {
 
   const playlists: Playlist[] = data?.playlists ?? []
 
-  const { show, success, error, toasts, dismiss } = useToast()
+  const { show, error, toasts, dismiss } = useToast()
   const { confirm, ConfirmDialog } = useConfirm()
   const { prompt, PromptDialog } = usePrompt()
 
   // --- queue drawer ---
   const [queueDrawerOpen, setQueueDrawerOpen] = useState(false)
 
-  const handleGoToArtist = (artist: string) => {
-    if (!artist) return
-    navigate(`/artist/${encodeURIComponent(artist)}`)
-  }
-
-  const handleGoToAlbum = (_artist: string, album: string) => {
-    if (!album) return
-    navigate(`/library?album=${encodeURIComponent(album)}`)
-  }
-
   const handleCreatePlaylist = async (name: string) => {
     try {
       await api.createPlaylist(name)
       navigate(`/playlist/${encodeURIComponent(name)}`)
-      setRenamePlaylist(name)
     } catch (err) {
       error?.(`Failed to create playlist: ${err}`)
     }
@@ -84,7 +70,6 @@ export function AppShell({ className }: AppShellProps) {
 
   return (
     <PlayerProvider>
-      <BrowserRouter>
         <div className={`shell ${className ?? ''}`}>
           <Sidebar
             playlists={playlists}
@@ -93,8 +78,6 @@ export function AppShell({ className }: AppShellProps) {
             toastError={error}
             confirm={confirm}
             prompt={prompt}
-            navigateToArtist={handleGoToArtist}
-            navigateToAlbum={handleGoToAlbum}
           />
           <div className="main-pane">
             <Routes>
@@ -130,7 +113,7 @@ export function AppShell({ className }: AppShellProps) {
                 element={
                   <MatchReviewView
                     showToast={show}
-                    toastError={toastErr}
+                    toastError={error}
                   />
                 }
               />
@@ -138,6 +121,15 @@ export function AppShell({ className }: AppShellProps) {
                 path="/duplicates"
                 element={
                   <DuplicateFinderView
+                    showToast={show}
+                    toastError={error}
+                  />
+                }
+              />
+              <Route
+                path="/config"
+                element={
+                  <ConfigView
                     showToast={show}
                     toastError={error}
                   />
@@ -167,8 +159,19 @@ export function AppShell({ className }: AppShellProps) {
           </div>
 
           <ToastList toasts={toasts} dismiss={dismiss} />
-          <ConfirmDialog />
-          <PromptDialog />
+          <ConfirmDialog
+            open={false}
+            onOpenChange={() => {}}
+            title=""
+            message=""
+            onConfirm={() => {}}
+          />
+          <PromptDialog
+            open={false}
+            onOpenChange={() => {}}
+            title=""
+            onSubmit={() => {}}
+          />
 
           {/* Persistent bottom player bar (72px) */}
           <PlayerBar onOpenQueue={() => setQueueDrawerOpen(true)} />
@@ -176,7 +179,6 @@ export function AppShell({ className }: AppShellProps) {
             <QueueDrawer open={queueDrawerOpen} onOpenChange={setQueueDrawerOpen} />
           )}
         </div>
-      </BrowserRouter>
     </PlayerProvider>
   )
 }

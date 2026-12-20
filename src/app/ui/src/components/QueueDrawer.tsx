@@ -7,6 +7,7 @@
 import { useCallback } from 'react'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { Icon } from './ui/Icon'
+import { Play, X } from 'lucide-react'
 
 interface QueueDrawerProps {
   open: boolean
@@ -14,14 +15,12 @@ interface QueueDrawerProps {
 }
 
 export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
-  const { queue, currentIndex, track, setTrack, removeFromQueue, next } =
+  const { queue, currentIndex, setTrack, removeFromQueue } =
     usePlayerStore((s) => ({
       queue: s.queue,
       currentIndex: s.currentIndex,
-      track: s.track,
       setTrack: s.setTrack,
       removeFromQueue: s.removeFromQueue,
-      next: s.next,
     }))
 
   if (!open) return null
@@ -73,7 +72,7 @@ export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
               </div>
               {i === currentIndex && (
                 <div className="queue-drawer-now">
-                  <Icon icon="play" size={12} />
+                  <Icon as={Play} size={12} />
                   now
                 </div>
               )}
@@ -85,7 +84,7 @@ export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
                 }}
                 title="remove"
               >
-                <Icon icon="x" size={14} />
+                <Icon as={X} size={14} />
               </button>
             </div>
           ))

@@ -190,3 +190,34 @@ def test_library_duplicates_empty_when_no_duplicates(client, monkeypatch, tmp_pa
     resp = client("GET", "/api/library/duplicates")
     assert resp.status_code == 200
     assert resp.json() == {"groups": []}
+
+
+def test_config_endpoint_returns_shape(client):
+    resp = client("GET", "/api/config")
+    assert resp.status_code == 200
+    body = resp.json()
+    for key in (
+        "title", "host", "port", "archive_path", "playlists_path",
+        "crate_root", "spotify_sp_dc_set", "soundcloud_cookies_file_set",
+        "download_format", "download_quality", "sync_exclude",
+    ):
+        assert key in body, key
+    assert isinstance(body["spotify_sp_dc_set"], bool)
+    assert isinstance(body["soundcloud_cookies_file_set"], bool)
+    assert isinstance(body["sync_exclude"], dict)
+    assert body["sync_exclude"]["source"] == "env"
+
+
+def test_config_spotify_sp_dc_set_reflects_env(client, monkeypatch):
+    monkeypatch.delenv("SPOTIFY_SP_DC", raising=False)
+    assert client("GET", "/api/config").json()["spotify_sp_dc_set"] is False
+    monkeypatch.setenv("SPOTIFY_SP_DC", "dc-value")
+    assert client("GET", "/api/config").json()["spotify_sp_dc_set"] is True
+
+
+def test_config_download_format_quality(client, monkeypatch):
+    monkeypatch.setenv("DOWNLOAD_FORMAT", "flac")
+    monkeypatch.setenv("DOWNLOAD_QUALITY", "24bit")
+    body = client("GET", "/api/config").json()
+    assert body["download_format"] == "flac"
+    assert body["download_quality"] == "24bit"

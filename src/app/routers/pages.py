@@ -11,9 +11,10 @@ from fastapi import APIRouter
 from fastapi.responses import Response
 
 from app.config import APP_TITLE
+from lib import config as lib_config
 from lib.config import HOST, PORT
 from lib.exclusion import load_exclude_names, build_exclude_tokens, apply_exclude_filter
-from lib.paths import exports_dir
+from lib.paths import archive_path, crate_root, exports_dir, playlists_path
 
 router = APIRouter()
 
@@ -22,10 +23,22 @@ router = APIRouter()
 def config():
     exclude_names = load_exclude_names()
     matched, unmatched = _compute_token_match(exclude_names)
+    # resolved paths, best-effort (PLAYLISTS_PATH is required and may be unset)
+    try:
+        pl_path = playlists_path()
+    except Exception:
+        pl_path = None
     return {
         "title": APP_TITLE,
         "host": HOST,
         "port": PORT,
+        "archive_path": archive_path(),
+        "playlists_path": pl_path,
+        "crate_root": crate_root(),
+        "spotify_sp_dc_set": bool(lib_config.SPOTIFY_SP_DC),
+        "soundcloud_cookies_file_set": bool(lib_config.SOUNDCLOUD_COOKIES_FILE),
+        "download_format": lib_config.DOWNLOAD_FORMAT,
+        "download_quality": lib_config.DOWNLOAD_QUALITY,
         "sync_exclude": {
             "tokens": exclude_names,
             "unmatched_tokens": sorted(unmatched),

@@ -312,6 +312,13 @@ export interface Config {
   title: string
   host: string
   port: number
+  archive_path: string
+  playlists_path: string | null
+  crate_root: string
+  spotify_sp_dc_set: boolean
+  soundcloud_cookies_file_set: boolean
+  download_format: string
+  download_quality: string
   sync_exclude?: SyncExcludeConfig
 }
 

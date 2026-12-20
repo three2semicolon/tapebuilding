@@ -4,12 +4,9 @@
  * matched suggestion, and actions to link to another file or mark as
  * "not in my crate" (none link).
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '@/services/api'
-import { Icon } from './ui/Icon'
-import { SourceBadge } from './ui/SourceBadge'
 import { useToast } from '@/components/ui/Toast'
 import { usePrompt } from '@/components/ui/Dialogs'
 
@@ -39,19 +36,13 @@ interface MatchReviewViewProps {
 }
 
 export function MatchReviewView({
-  showToast,
   toastError,
 }: MatchReviewViewProps) {
   const navigate = useNavigate()
   const { name } = useParams<{ name: string }>()
   const queryClient = useQueryClient()
-  const { show, error: toastErr } = useToast()
-  const { prompt, PromptDialog } = usePrompt()
-
-  const [linkUrl, setLinkUrl] = useState('')
-  const [linkingPath, setLinkingPath] = useState<string | null>(null)
-  const [noneUrl, setNoneUrl] = useState('')
-  const [nonePath, setNonePath] = useState<string | null>(null)
+  const { show } = useToast()
+  const { prompt } = usePrompt()
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['playlist', name, 'match-review'],

@@ -7,11 +7,10 @@ import { useCallback, useEffect, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { api, type Playlist } from '@/services/api'
 import { ListMusic as PlaylistIcon, Plus, Check } from 'lucide-react'
-import { ToastShowOptions } from '@/components/ui/Toast'
+import { type ToastShowOptions } from '@/components/ui/Toast'
 
 const Dialog = DialogPrimitive.Root
 const DialogContent = DialogPrimitive.Content
-const DialogHeader = DialogPrimitive.Header
 const DialogTitle = DialogPrimitive.Title
 const DialogDescription = DialogPrimitive.Description
 
@@ -29,7 +28,6 @@ export function AddSongsPanel({
   onOpenChange,
   tracks,
   showToast,
-  toastError,
   onComplete,
 }: AddSongsPanelProps) {
   const [playlists, setPlaylists] = useState<Playlist[]>([])
@@ -123,12 +121,12 @@ export function AddSongsPanel({
           boxShadow: '5px 5px 0 var(--accent-dark)',
         }}
       >
-        <DialogHeader>
+        <div>
           <DialogTitle>Add to playlist</DialogTitle>
           <DialogDescription>
             {tracks.length} track{tracks.length !== 1 ? 's' : ''} selected
           </DialogDescription>
-        </DialogHeader>
+        </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 10 }}>
           {/* Create new playlist */}

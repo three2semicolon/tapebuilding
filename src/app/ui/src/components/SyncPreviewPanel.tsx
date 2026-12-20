@@ -15,7 +15,6 @@ import { RefreshCw, Trash2, Link, AlertCircle, CheckCircle, Loader2 } from 'luci
 
 const Dialog = DialogPrimitive.Root
 const DialogContent = DialogPrimitive.Content
-const DialogHeader = DialogPrimitive.Header
 const DialogTitle = DialogPrimitive.Title
 const DialogDescription = DialogPrimitive.Description
 
@@ -128,12 +127,12 @@ export function SyncPreviewPanel({
           boxShadow: '5px 5px 0 var(--accent-dark)',
         }}
       >
-        <DialogHeader style={{ padding: 16, borderBottom: '2px solid var(--outline)' }}>
+        <div style={{ padding: 16, borderBottom: '2px solid var(--outline)' }}>
           <DialogTitle>Sync preview</DialogTitle>
           <DialogDescription>
             What the next sync would change, computed from cached Spotify exports (no network).
           </DialogDescription>
-        </DialogHeader>
+        </div>
 
         <div
           style={{

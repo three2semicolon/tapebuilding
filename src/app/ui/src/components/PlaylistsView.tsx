@@ -6,9 +6,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Playlist } from '@/services/api'
 import { PlaylistCard } from './PlaylistCard'
-import { useToast } from '@/components/ui/Toast'
 import { type ToastShowOptions } from '@/components/ui/Toast'
-import { useConfirm } from '@/components/ui/Dialogs'
 
 interface PlaylistsViewProps {
   onSelectPlaylist: (name: string) => void
@@ -17,7 +15,7 @@ interface PlaylistsViewProps {
   confirm?: (title: string, message?: string, opts?: { confirmLabel?: string; cancelLabel?: string }) => Promise<boolean>
 }
 
-export function PlaylistsView({ onSelectPlaylist, showToast, toastError, confirm }: PlaylistsViewProps) {
+export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: PlaylistsViewProps) {
   const [newName, setNewName] = useState('')
 
   const { data, isLoading, error, refetch } = useQuery({

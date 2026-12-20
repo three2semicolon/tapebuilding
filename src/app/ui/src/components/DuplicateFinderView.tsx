@@ -9,8 +9,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type DuplicateGroup } from '@/services/api'
-import { Icon } from './ui/Icon'
-import { useToast } from '@/components/ui/Toast'
 
 interface DuplicateFinderViewProps {
   showToast?: (message: string, opts?: any) => string
@@ -25,10 +23,8 @@ function fmtLength(seconds: number): string {
 
 export function DuplicateFinderView({
   showToast,
-  toastError,
 }: DuplicateFinderViewProps) {
   const navigate = useNavigate()
-  const { show, error: toastErr } = useToast()
   const [groups, setGroups] = useState<DuplicateGroup[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

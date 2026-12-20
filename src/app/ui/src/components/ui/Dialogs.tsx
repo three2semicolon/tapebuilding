@@ -3,10 +3,8 @@
  * Returns a promise that resolves to true/false.
  */
 
-import { useEffect, useState, useCallback } from 'react'
+import { useState, useCallback } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { X, Check } from 'lucide-react'
-import { Icon } from './Icon'
 
 interface ConfirmDialogProps {
   open: boolean
@@ -29,21 +27,13 @@ export function ConfirmDialog({
   confirmLabel = 'Yes',
   cancelLabel = 'Cancel',
 }: ConfirmDialogProps) {
-  const [resolved, setResolved] = useState<boolean | null>(null)
-
   const handleConfirm = useCallback(() => {
-    setResolved(true)
     onConfirm()
   }, [onConfirm])
 
   const handleCancel = useCallback(() => {
-    setResolved(false)
     onCancel?.()
   }, [onCancel])
-
-  useEffect(() => {
-    if (!open) setResolved(null)
-  }, [open])
 
   if (!open) return null
 
