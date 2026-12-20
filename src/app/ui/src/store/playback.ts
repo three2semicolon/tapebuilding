@@ -25,6 +25,7 @@ export function toPlayerTrack(row: PlayableRow): PlayerTrack | null {
     title: row.title,
     artist: row.artist,
     album: row.album,
+    albumartist: row.albumartist || row.artist,
     duration: row.length,
   }
 }

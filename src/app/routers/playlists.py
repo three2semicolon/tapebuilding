@@ -426,6 +426,7 @@ def _entry_with_index(entry):
             result["artist"] = idx.get("artist") or result["artist"]
             result["title"] = idx.get("title") or result["title"]
             result["album"] = idx.get("album") or result["album"]
+            result["albumartist"] = idx.get("albumartist") or ""
             result["length"] = float(idx.get("length") or result["length"])
             result["track"] = idx.get("track", 0)
             result["disc"] = idx.get("disc", 0)

@@ -7,10 +7,12 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { usePlayerContext } from './PlayerProvider'
 import { Icon } from './ui/Icon'
+import { albumPath } from './AlbumView'
 import { SkipBack, Pause, Play, SkipForward, Volume2, List, Shuffle, Repeat, Repeat1 } from 'lucide-react'
 
 function formatTime(seconds: number): string {
@@ -42,6 +44,7 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
     }))
     )
   const { audio } = usePlayerContext()
+  const navigate = useNavigate()
 
   const progressRef = useRef<HTMLDivElement>(null)
 
@@ -131,9 +134,43 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
         </button>
       </div>
 
+      <div className="player-bar-cover">
+        {track.crateRel ? (
+          <img
+            key={track.crateRel}
+            src={`/api/library/cover?path=${encodeURIComponent(track.crateRel)}`}
+            alt="cover"
+            onError={(e) => { e.currentTarget.style.visibility = 'hidden' }}
+          />
+        ) : null}
+      </div>
+
       <div className="player-bar-info">
-        <div className="player-bar-title">{track.title}</div>
-        <div className="player-bar-artist">{track.artist}{track.album ? ` • ${track.album}` : ''}</div>
+        {track.album ? (
+          <button
+            type="button"
+            className="player-bar-title player-bar-link"
+            title={`Go to album: ${track.album}`}
+            onClick={() => navigate(albumPath(track.albumartist || track.artist, track.album))}
+          >
+            {track.title}
+          </button>
+        ) : (
+          <div className="player-bar-title">{track.title}</div>
+        )}
+        <div className="player-bar-artist">
+          {track.artist ? (
+            <button
+              type="button"
+              className="player-bar-link"
+              title={`Go to artist: ${track.artist}`}
+              onClick={() => navigate(`/artist/${encodeURIComponent(track.artist)}`)}
+            >
+              {track.artist}
+            </button>
+          ) : null}
+          {track.album ? ` • ${track.album}` : ''}
+        </div>
       </div>
 
       <div className="player-bar-progress">

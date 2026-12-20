@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { PlayerProvider } from './PlayerProvider'
 import { PlayerBar } from './PlayerBar'
+import { albumPath } from './AlbumView'
 import { usePlayerStore, type PlayerTrack } from '@/store/usePlayerStore'
 import { playRows } from '@/store/playback'
 import { type LibraryRow } from '@/services/api'
@@ -33,9 +35,11 @@ function row(n: number): LibraryRow {
 
 function setup() {
   render(
-    <PlayerProvider>
-      <PlayerBar onOpenQueue={() => {}} />
-    </PlayerProvider>
+    <MemoryRouter>
+      <PlayerProvider>
+        <PlayerBar onOpenQueue={() => {}} />
+      </PlayerProvider>
+    </MemoryRouter>
   )
   const audio = document.querySelector('audio') as HTMLAudioElement
   // jsdom has no media pipeline: stub what the provider calls
@@ -160,9 +164,11 @@ describe('player', () => {
   it('stops after 3 consecutive load errors instead of draining the queue', () => {
     const onErr = vi.fn()
     render(
-      <PlayerProvider onPlaybackError={onErr}>
-        <PlayerBar onOpenQueue={() => {}} />
-      </PlayerProvider>
+      <MemoryRouter>
+        <PlayerProvider onPlaybackError={onErr}>
+          <PlayerBar onOpenQueue={() => {}} />
+        </PlayerProvider>
+      </MemoryRouter>
     )
     const audio = document.querySelector('audio') as HTMLAudioElement
     Object.defineProperty(audio, 'play', { value: vi.fn().mockResolvedValue(undefined), configurable: true })
@@ -186,9 +192,11 @@ describe('player', () => {
   it('a successful load resets the error streak', () => {
     const onErr = vi.fn()
     render(
-      <PlayerProvider onPlaybackError={onErr}>
-        <PlayerBar onOpenQueue={() => {}} />
-      </PlayerProvider>
+      <MemoryRouter>
+        <PlayerProvider onPlaybackError={onErr}>
+          <PlayerBar onOpenQueue={() => {}} />
+        </PlayerProvider>
+      </MemoryRouter>
     )
     const audio = document.querySelector('audio') as HTMLAudioElement
     Object.defineProperty(audio, 'play', { value: vi.fn().mockResolvedValue(undefined), configurable: true })
@@ -203,5 +211,34 @@ describe('player', () => {
     act(() => { audio.dispatchEvent(new Event('error')) })
     expect(onErr).not.toHaveBeenCalled()
     expect(usePlayerStore.getState().currentIndex).toBe(4)
+  })
+  it('shows the cover and links the title to the album and the artist to the artist page', () => {
+    function Where() {
+      return <div data-testid="where">{useLocation().pathname}</div>
+    }
+    render(
+      <MemoryRouter initialEntries={['/library']}>
+        <PlayerProvider>
+          <PlayerBar onOpenQueue={() => {}} />
+        </PlayerProvider>
+        <Routes>
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    const audio = document.querySelector('audio') as HTMLAudioElement
+    Object.defineProperty(audio, 'play', { value: vi.fn().mockResolvedValue(undefined), configurable: true })
+    Object.defineProperty(audio, 'pause', { value: vi.fn(), configurable: true })
+    Object.defineProperty(audio, 'load', { value: vi.fn(), configurable: true })
+    const track: PlayerTrack = { ...t(1), artist: 'Some Artist', albumartist: 'Various', album: 'The Album' }
+    act(() => usePlayerStore.getState().playQueue([track], 0))
+
+    const img = document.querySelector('.player-bar-cover img') as HTMLImageElement
+    expect(img.getAttribute('src')).toBe('/api/library/cover?path=a%2F1.mp3')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Song 1' }))
+    expect(screen.getByTestId('where').textContent).toBe(albumPath('Various', 'The Album'))
+    fireEvent.click(screen.getByRole('button', { name: 'Some Artist' }))
+    expect(screen.getByTestId('where').textContent).toBe('/artist/Some%20Artist')
   })
 })

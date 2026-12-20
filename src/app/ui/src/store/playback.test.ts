@@ -36,4 +36,9 @@ describe('toPlayerTrack with playlist entries', () => {
   it('returns null for ghosts', () => {
     expect(toPlayerTrack(entry({ exists: false, crate_rel: '' }))).toBeNull()
   })
+
+  it('carries the album artist, falling back to the artist', () => {
+    expect(toPlayerTrack(entry({ albumartist: 'Various' }))?.albumartist).toBe('Various')
+    expect(toPlayerTrack(entry())?.albumartist).toBe('A')
+  })
 })

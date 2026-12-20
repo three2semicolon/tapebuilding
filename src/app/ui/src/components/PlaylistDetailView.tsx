@@ -21,6 +21,7 @@ import { SourceBadge } from './ui/SourceBadge'
 import { TrackMenu } from './TrackMenu'
 import { playRows, shuffleRows } from '@/store/playback'
 import { moveInDisplay, moveOpForDrop } from '@/utils/reorder'
+import { filterRows, isBlankQuery } from '@/utils/playlistFilter'
 import { Play, Shuffle } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { albumPath } from './AlbumView'
@@ -58,12 +59,14 @@ export function PlaylistDetailView({
   const etagRef = useRef<string | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [editName, setEditName] = useState(name)
+  const [filter, setFilter] = useState('')
 
   // The route reuses this component when only :name changes (sidebar clicks),
   // so state seeded from `name` goes stale: drop any half-done rename.
   useEffect(() => {
     setIsEditing(false)
     setEditName(name)
+    setFilter('')
   }, [name])
 
   // Tag editor dialog state (edits one track at a time)
@@ -102,9 +105,10 @@ export function PlaylistDetailView({
 
   // --- selection handling -------------------------------------------------
   const handleSelectAll = () => {
-    const paths = playlist?.entries
+    // only what the filter shows: hidden rows must not end up selected
+    const paths = filterRows(playlist?.entries ?? [], filter)
       .filter((e) => e.path)
-      .map((e) => e.path!) ?? []
+      .map((e) => e.path!)
     setSelection(paths)
     setPlaylistContext(name)
   }
@@ -185,6 +189,8 @@ export function PlaylistDetailView({
       // `id`s are file indices and change after every write; wait for the
       // previous move to land and the list to refetch before accepting another.
       if (reorderInFlightRef.current) return
+      // positions in a filtered view aren't positions in the playlist
+      if (!isBlankQuery(filter)) return
 
       // The table lists only on-disk entries, but the move op works on the
       // full file list (ghosts included): translate the drop position into a
@@ -219,7 +225,7 @@ export function PlaylistDetailView({
       }
       handleClearSelection()
     },
-    [playlist, name, queryClient, toastError, handleClearSelection, showUndoToast]
+    [playlist, name, filter, queryClient, toastError, handleClearSelection, showUndoToast]
   )
 
   const handleMoveToTop = useCallback(async () => {
@@ -500,8 +506,12 @@ export function PlaylistDetailView({
       onGoToAlbum(track.artist ?? '', album)
       return
     }
-    // Albums are keyed by album-artist, which playlist entries don't carry
-    // (a track by "A feat. B" lives on A's album), so look it up in the library.
+    // Albums are keyed by album-artist (a track by "A feat. B" lives on A's
+    // album). Indexed entries carry it; otherwise look it up in the library.
+    if (track.albumartist) {
+      navigate(albumPath(track.albumartist, album))
+      return
+    }
     let albumArtist = (track.artist || '').trim()
     try {
       const res = await api.getLibrary({ album, limit: 1000 })
@@ -581,6 +591,9 @@ export function PlaylistDetailView({
 
   const entries = playlist.entries
   const ghosts = playlist.ghosts
+  const filtering = !isBlankQuery(filter)
+  const visibleEntries = filterRows(entries, filter) as typeof entries
+  const visibleGhosts = filterRows(ghosts, filter) as typeof ghosts
   const kindLabel = playlist.kind === 'synced' ? 'synced'
     : playlist.kind === 'detached' ? 'detached'
     : 'local'
@@ -767,11 +780,22 @@ export function PlaylistDetailView({
         {/* main: track table */}
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <h3 style={{ margin: 0, fontSize: 16 }}>{entries.length} tracks</h3>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <h3 style={{ margin: 0, fontSize: 16 }}>
+              {filtering ? `${visibleEntries.length} of ${entries.length} tracks` : `${entries.length} tracks`}
+            </h3>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="search"
+                className="playlist-filter"
+                aria-label="Search this playlist"
+                placeholder="search playlist"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape') setFilter('') }}
+              />
               {selectedPaths.size > 0 && (
                 <>
-                  <button className="btn small secondary" onClick={handleSelectAll} disabled={selectedPaths.size === entries.length}>
+                  <button className="btn small secondary" onClick={handleSelectAll} disabled={selectedPaths.size === visibleEntries.length}>
                     select all
                   </button>
                   <button className="btn small danger" onClick={handleRemove}>
@@ -804,10 +828,17 @@ export function PlaylistDetailView({
             ]}
           />
 
+          {filtering && (
+            <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+              reordering is off while searching
+              {visibleEntries.length === 0 && visibleGhosts.length === 0 ? ' · no matches' : ''}
+            </div>
+          )}
+
           <TrackTable
-            tracks={entries}
+            tracks={visibleEntries}
             selected={Array.from(selectedPaths)}
-            onRowClick={(t) => playRows(entries, t as PlaylistEntry)}
+            onRowClick={(t) => playRows(visibleEntries, t as PlaylistEntry)}
             onArtistClick={(artist) => {
               if (!artist.trim()) return
               if (onGoToArtist) onGoToArtist(artist.trim())
@@ -832,18 +863,18 @@ export function PlaylistDetailView({
             }
             membership={membership}
             playingCrateRel={playingCrateRel}
-            disabled={false}
+            disabled={filtering}
             playlist={name}
             menuActions={menuActions}
           />
 
-          {ghosts.length > 0 && (
+          {visibleGhosts.length > 0 && (
             <div className="card" style={{ marginTop: 12, borderColor: 'var(--text-dark)' }}>
               <h3 style={{ marginTop: 0, marginRight: 0, marginBottom: 8, marginLeft: 0, fontSize: 14, color: '#b89bb8' }}>
-                {ghosts.length} ghost{ghosts.length !== 1 ? 's' : ''} (not in crate)
+                {filtering ? `${visibleGhosts.length} of ${ghosts.length}` : ghosts.length} ghost{ghosts.length !== 1 ? 's' : ''} (not in crate)
               </h3>
               <TrackTable
-                tracks={ghosts}
+                tracks={visibleGhosts}
                 selected={Array.from(selectedPaths)}
                 onRowClick={() => {}}
                 contextMenu={
@@ -868,7 +899,7 @@ export function PlaylistDetailView({
                   relink all ghosts
                 </button>
                 <button className="btn small" onClick={() => {
-                  const paths = ghosts.map((g) => g.path!).filter(Boolean)
+                  const paths = visibleGhosts.map((g) => g.path!).filter(Boolean)
                   selectedEntryPaths.length === 0 && setSelection(paths)
                 }}>
                   select all ghosts

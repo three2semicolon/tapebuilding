@@ -14,6 +14,8 @@ export interface PlayerTrack {
   title: string
   artist: string
   album: string
+  /** Album artist, for the album link; falls back to `artist` when unknown. */
+  albumartist?: string
   duration: number           // seconds
 }
 

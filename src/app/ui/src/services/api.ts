@@ -361,6 +361,8 @@ export interface PlaylistEntry {
   rel: string
   /** Crate-relative, '/'-separated; '' when the file is missing. Use this for /files/ and cover URLs. */
   crate_rel?: string
+  /** Album artist from the crate index; absent when the file isn't indexed. */
+  albumartist?: string
   exists: boolean
   local: boolean
   extinf: string | null

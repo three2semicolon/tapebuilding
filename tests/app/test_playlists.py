@@ -989,6 +989,33 @@ def test_entries_carry_crate_rel_when_playlist_folder_is_outside_crate(client, m
     assert j["ghosts"][0]["crate_rel"] == ""
 
 
+def test_entries_carry_albumartist_from_the_index(client, monkeypatch, tmp_path):
+    """The player bar links a track's title to its album page, which is keyed by album artist."""
+    from app.routers import playlists as pl_router
+
+    crate = tmp_path / "crate"
+    pls = tmp_path / "playlists"
+    (crate / "singles").mkdir(parents=True)
+    pls.mkdir()
+    (crate / "singles" / "x.mp3").write_bytes(b"fake audio")
+    monkeypatch.setenv("ARCHIVE_PATH", str(crate))
+    monkeypatch.setenv("PLAYLISTS_PATH", str(pls))
+    (pls / "mix.m3u8").write_text(
+        "#EXTM3U\n#EXTINF:100,A - Here\n../crate/singles/x.mp3\n", encoding="utf-8"
+    )
+
+    # not indexed: no album artist, the UI falls back to the track artist
+    assert "albumartist" not in client("GET", "/api/playlists/mix.m3u8").json()["entries"][0]
+
+    monkeypatch.setattr(
+        pl_router._lib_index,
+        "by_path",
+        lambda p: {"artist": "A", "title": "Here", "album": "Alb", "albumartist": "Various", "length": 100},
+    )
+    entry = client("GET", "/api/playlists/mix.m3u8").json()["entries"][0]
+    assert entry["albumartist"] == "Various"
+
+
 # ---------------------------------------------------------------- move with ghost rows (U-2)
 #
 # Repro (read from code, then pinned here): a playlist file holds
