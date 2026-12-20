@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { api, playlistFileName, type Playlist } from '@/services/api'
+import { api, playlistDisplayName, playlistFileName, type Playlist } from '@/services/api'
 import { ListMusic as PlaylistIcon, Plus, Check } from 'lucide-react'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
@@ -191,7 +191,7 @@ export function AddSongsPanel({
                     }}
                   >
                     <PlaylistIcon size={14} strokeWidth={2} />
-                    {pl.name}
+                    {playlistDisplayName(pl.name)}
                     {selected.has(pl.name) && <Check size={14} strokeWidth={2} />}
                   </button>
                 ))}

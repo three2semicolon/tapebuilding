@@ -13,6 +13,8 @@
 import { useState, useMemo } from 'react'
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
+import { playlistDisplayName } from '@/services/api'
+import { menuCollisionPadding } from '@/utils/playerBar'
 import {
   ChevronRight,
   Copy,
@@ -60,15 +62,16 @@ interface MenuItemsProps extends TrackMenuProps {
   P: typeof ContextMenuPrimitive | typeof DropdownMenuPrimitive
 }
 
-/** Keep menus clear of the fixed player bar (72px tall) at the bottom. */
-export const MENU_COLLISION_PADDING = { top: 8, right: 8, bottom: 84, left: 8 }
+// Menus keep clear of the fixed player bar at the bottom: see
+// utils/playerBar.ts (`menuCollisionPadding()`), which reads the bar's height.
 
 /** A playlist name in a menu row: one line, truncated, full name on hover. */
 function PlaylistName({ name, prefix = '' }: { name: string; prefix?: string }) {
+  const shown = playlistDisplayName(name)
   return (
-    <span className="track-menu-ellipsis" title={name}>
+    <span className="track-menu-ellipsis" title={shown}>
       {prefix}
-      {name}
+      {shown}
     </span>
   )
 }
@@ -129,7 +132,7 @@ export function MenuItems({ P, ...props }: MenuItemsProps) {
           Add to playlist
           <ChevronRight className="track-menu-subarrow" size={14} strokeWidth={2} />
         </SubTrigger>
-        <SubContent className="track-menu-sub" collisionPadding={MENU_COLLISION_PADDING}>
+        <SubContent className="track-menu-sub" collisionPadding={menuCollisionPadding()}>
           <Label className="track-menu-label">playlists</Label>
           <div className="track-menu-search">
             <Search className="track-menu-search-icon" size={12} strokeWidth={1.5} />
@@ -182,7 +185,7 @@ export function MenuItems({ P, ...props }: MenuItemsProps) {
           In playlists
           <ChevronRight className="track-menu-subarrow" size={14} strokeWidth={2} />
         </SubTrigger>
-        <SubContent className="track-menu-sub" collisionPadding={MENU_COLLISION_PADDING}>
+        <SubContent className="track-menu-sub" collisionPadding={menuCollisionPadding()}>
           <Label className="track-menu-label">membership</Label>
           {memberPlaylists.length === 0 ? (
             <Item className="track-menu-item muted">not in any playlist</Item>
@@ -340,7 +343,7 @@ export function TrackMenu({
   return (
     <ContextMenuContent
       className="track-menu"
-      collisionPadding={MENU_COLLISION_PADDING}
+      collisionPadding={menuCollisionPadding()}
       style={{
         maxHeight: 'var(--radix-context-menu-content-available-height)',
         overflowY: 'auto',

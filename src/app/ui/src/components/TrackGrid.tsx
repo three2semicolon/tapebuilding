@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { type LibraryRow } from '@/services/api'
+import { playlistDisplayName, type LibraryRow } from '@/services/api'
 import { MoreVertical } from 'lucide-react'
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
@@ -181,7 +181,7 @@ export function TrackGrid({
                 <div className="track-card-footer">
                   <span className="track-card-duration">{durationStr}</span>
                   {memberships.length > 0 && (
-                    <span className="track-card-playlists">{memberships.join(', ')}</span>
+                    <span className="track-card-playlists">{memberships.map(playlistDisplayName).join(', ')}</span>
                   )}
                 </div>
                 {menuActions && (

@@ -26,12 +26,13 @@ import { closestCenter } from '@dnd-kit/core'
 import { SortableContext, useSortable } from '@dnd-kit/sortable'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { type LibraryRow, type PlaylistEntry } from '@/services/api'
+import { playlistDisplayName, type LibraryRow, type PlaylistEntry } from '@/services/api'
 import { Icon } from './ui/Icon'
 import { MoreVertical } from 'lucide-react'
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
-import { type MenuCallbacks, MENU_COLLISION_PADDING, MenuItems } from './TrackMenu'
+import { type MenuCallbacks, MenuItems } from './TrackMenu'
+import { menuCollisionPadding } from '@/utils/playerBar'
 
 const ContextMenu = ContextMenuPrimitive.Root
 const ContextMenuTrigger = ContextMenuPrimitive.Trigger
@@ -526,7 +527,7 @@ function SortableTrackRow({
       </div>}
       {!hidden.has('added') && <div className="cell track-added">–</div>}
       <div className="cell track-playlists membership">
-        {memberships.length > 0 ? memberships.join(', ') : '–'}
+        {memberships.length > 0 ? memberships.map(playlistDisplayName).join(', ') : '–'}
       </div>
       <div className="cell track-duration numeric">{durationStr}</div>
       {/* hover `...` button — opens the same menu content via DropdownMenu */}
@@ -550,7 +551,7 @@ function SortableTrackRow({
                 <MoreVertical size={12} strokeWidth={2} />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="track-menu" collisionPadding={MENU_COLLISION_PADDING}>
+            <DropdownMenuContent className="track-menu" collisionPadding={menuCollisionPadding()}>
               <MenuItems
                 P={DropdownMenuPrimitive}
                 selectedPaths={selectedPaths}

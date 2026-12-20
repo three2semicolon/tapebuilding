@@ -65,18 +65,45 @@ describe('PlaylistDetailView title', () => {
     )
 
     const heading = () => screen.getByRole('heading', { level: 2 })
-    await waitFor(() => expect(heading()).toHaveTextContent('One.m3u8'))
+    await waitFor(() => expect(heading()).toHaveTextContent('One'))
+    expect(heading()).not.toHaveTextContent('.m3u8')
 
     // start a rename, then switch playlists from the sidebar
     await user.click(screen.getByRole('button', { name: 'rename' }))
-    expect(screen.getByRole('textbox')).toHaveValue('One.m3u8')
+    expect(screen.getByRole('textbox')).toHaveValue('One')
     await user.click(screen.getByRole('button', { name: 'go two' }))
 
-    await waitFor(() => expect(heading()).toHaveTextContent('Two.m3u8'))
+    await waitFor(() => expect(heading()).toHaveTextContent('Two'))
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'go one' }))
-    await waitFor(() => expect(heading()).toHaveTextContent('One.m3u8'))
+    await waitFor(() => expect(heading()).toHaveTextContent('One'))
+  })
+  it('renames with the extension put back, while the box shows the name without it', async () => {
+    vi.spyOn(api, 'getPlaylist').mockResolvedValue({
+      name: 'Mix.m3u8', kind: 'local', source_id: null, cover: null, etag: 'e',
+      edited: false, entries: [], ghosts: [], duration: 0,
+    } as never)
+    const rename = vi.spyOn(api, 'renamePlaylist').mockResolvedValue({ ok: true, name: 'Best.m3u8' })
+    const user = userEvent.setup()
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/playlist/Mix.m3u8']}>
+          <Routes>
+            <Route path="/playlist/:name" element={<PlaylistDetailView />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Mix'))
+    await user.click(screen.getByRole('button', { name: 'rename' }))
+    const box = screen.getByRole('textbox')
+    await user.clear(box)
+    await user.type(box, 'Best')
+    await user.click(screen.getByRole('button', { name: 'save' }))
+
+    await waitFor(() => expect(rename).toHaveBeenCalledWith('Mix.m3u8', 'Best.m3u8'))
   })
   it('filters rows by title/artist/album, hints that reordering is off, and plays the filtered list', async () => {
     const e = (id: number, artist: string, title: string, album: string, exists = true): PlaylistEntry => ({

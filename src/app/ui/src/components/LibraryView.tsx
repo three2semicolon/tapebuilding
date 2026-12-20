@@ -7,7 +7,7 @@ import { LibraryTabs } from './LibraryBrowse'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, playlistFileName, type LibraryParams, type LibraryRow } from '@/services/api'
+import { api, playlistDisplayName, playlistFileName, type LibraryParams, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { TrackGrid } from './TrackGrid'
 import { TrackMenu } from './TrackMenu'
@@ -289,7 +289,7 @@ export function LibraryView({
       try {
         await api.applyOps(playlistName, [{ op: 'add', paths }])
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
-        showToast?.(`Added ${paths.length} track(s) to "${playlistName}"`, { type: 'success' })
+        showToast?.(`Added ${paths.length} track(s) to "${playlistDisplayName(playlistName)}"`, { type: 'success' })
       } catch (err) {
         toastError?.(`Failed to add to playlist: ${err}`)
       }

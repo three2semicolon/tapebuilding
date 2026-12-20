@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
-import { MenuItems, MENU_COLLISION_PADDING } from './TrackMenu'
+import { MenuItems } from './TrackMenu'
+import { menuCollisionPadding } from '@/utils/playerBar'
 
 beforeAll(() => {
   // jsdom lacks these; Radix popper measures with them
@@ -20,7 +21,7 @@ describe('track menu', () => {
   it('clears the player bar and uses a long name safely', async () => {
     expect(LONG.length).toBeGreaterThanOrEqual(60)
     // the 72px player bar plus breathing room
-    expect(MENU_COLLISION_PADDING.bottom).toBeGreaterThanOrEqual(72)
+    expect(menuCollisionPadding().bottom).toBeGreaterThanOrEqual(72)
 
     const user = userEvent.setup()
     const noop = () => {}

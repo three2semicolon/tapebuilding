@@ -1,9 +1,9 @@
 /**
- * PlayerBar - persistent bottom player bar (72px).
+ * PlayerBar - persistent bottom player bar (height: --player-bar-h, 72px).
  *
  * Shows the current track, play/pause, previous/next, progress, and volume.
  * Opens the queue drawer. Fixed at the bottom of the shell; AppShell reserves
- * 72px of padding-bottom on the main pane so content isn't hidden behind it.
+ * --player-bar-h of padding-bottom on the main pane so content isn't hidden behind it.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'

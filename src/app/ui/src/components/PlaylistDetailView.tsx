@@ -10,6 +10,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useSelectedPaths, useSelectionStore } from '@/store/useSelectionStore'
 import {
   api,
+  playlistDisplayName,
   playlistFileName,
   type PlaylistDetail,
   type PlaylistEntry,
@@ -58,14 +59,14 @@ export function PlaylistDetailView({
 
   const etagRef = useRef<string | null>(null)
   const [isEditing, setIsEditing] = useState(false)
-  const [editName, setEditName] = useState(name)
+  const [editName, setEditName] = useState(() => playlistDisplayName(name))
   const [filter, setFilter] = useState('')
 
   // The route reuses this component when only :name changes (sidebar clicks),
   // so state seeded from `name` goes stale: drop any half-done rename.
   useEffect(() => {
     setIsEditing(false)
-    setEditName(name)
+    setEditName(playlistDisplayName(name))
     setFilter('')
   }, [name])
 
@@ -322,11 +323,11 @@ export function PlaylistDetailView({
   }, [name, queryClient, refetch])
 
   const handleDeletePlaylist = useCallback(async () => {
-    if (!(await confirm?.(`Delete playlist "${name}"?`, 'This cannot be undone.'))) return
+    if (!(await confirm?.(`Delete playlist "${playlistDisplayName(name)}"?`, 'This cannot be undone.'))) return
     try {
       await api.deletePlaylist(name)
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
-      showToast?.(`Playlist "${name}" deleted`, { type: 'success' })
+      showToast?.(`Playlist "${playlistDisplayName(name)}" deleted`, { type: 'success' })
       navigate('/library')
     } catch (err) {
       toastError?.(`Delete failed: ${err}`)
@@ -334,15 +335,17 @@ export function PlaylistDetailView({
   }, [name, queryClient, navigate, confirm, showToast, toastError])
 
   const handleRenameSave = useCallback(async () => {
-    if (!editName.trim() || editName === name) {
+    const typed = editName.trim()
+    if (!typed || typed === playlistDisplayName(name)) {
       setIsEditing(false)
       return
     }
     try {
-      await api.renamePlaylist(name, editName.trim())
+      // the backend renames the file verbatim, so the extension goes back on here
+      await api.renamePlaylist(name, playlistFileName(typed))
       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
       queryClient.invalidateQueries({ queryKey: ['playlists'] })
-      showUndoToast(name, `Renamed to "${editName.trim()}"`)
+      showUndoToast(name, `Renamed to "${typed}"`)
     } catch (err) {
       toastError?.(`Rename failed: ${err}`)
     }
@@ -618,8 +621,12 @@ export function PlaylistDetailView({
                       autoFocus
                       value={editName}
                       onChange={(e) => setEditName(e.target.value)}
-                      onBlur={() => setIsEditing(false)}
-                      onKeyPress={(e) => e.key === 'Enter' && setIsEditing(false)}
+                      onKeyDown={(e) => {
+                        // no onBlur here: blurring on the way to the save
+                        // button closed the editor before the click landed
+                        if (e.key === 'Enter') void handleRenameSave()
+                        else if (e.key === 'Escape') setIsEditing(false)
+                      }}
                       style={{
                         fontFamily: 'var(--font-display)',
                         fontSize: 20,
@@ -631,7 +638,7 @@ export function PlaylistDetailView({
                       }}
                     />
                   ) : (
-                    name
+                    playlistDisplayName(name)
                   )}
                 </h2>
                 <SourceBadge source={playlist.kind} />
@@ -660,7 +667,7 @@ export function PlaylistDetailView({
               <button
                 className="btn small"
                 onClick={() => {
-                  setEditName(name)
+                  setEditName(playlistDisplayName(name))
                   setIsEditing(true)
                 }}
               >

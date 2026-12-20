@@ -6,9 +6,10 @@ are replaced by the React SPA fallback in app.main. This module keeps only
 """
 import csv
 import os
+from pathlib import Path
 
 from fastapi import APIRouter
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 
 from app.config import APP_TITLE
 from lib import config as lib_config
@@ -74,6 +75,12 @@ def _read_playlist_rows(path):
     return rows
 
 
+_FAVICON = Path(__file__).resolve().parent.parent / "ui" / "dist" / "favicon.ico"
+
+
 @router.get("/favicon.ico")
 def favicon():
+    """The built tapedeck icon; 204 when the SPA hasn't been built."""
+    if _FAVICON.is_file():
+        return FileResponse(str(_FAVICON), media_type="image/x-icon")
     return Response(status_code=204)

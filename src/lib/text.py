@@ -304,6 +304,38 @@ def render_credit(raw):
     return ', '.join(parts)
 
 
+def split_slash_credit(raw):
+    """split an artist credit into its artists on '/' only (U-12).
+
+    '/' is the tag-level multi-value delimiter. Credits in the allowlist
+    (_LEGITIMATE_SLASH_CREDITS, e.g. 'AC/DC') stay whole, also when they sit
+    inside a longer credit ('AC/DC/Someone' -> ['AC/DC', 'Someone']). An
+    allowlisted credit only matches when written exactly (no spaces around
+    its slashes), as in render_credit. Returns [] for an empty credit.
+
+    deliberately not split_artists: that also splits on ',', '&', 'x' and
+    'vs', which artist pages must not do ('Simon & Garfunkel' is one artist).
+    """
+    if not raw:
+        return []
+    parts = str(raw).split('/')
+    longest = max(c.count('/') for c in _LEGITIMATE_SLASH_CREDITS) + 1
+    out = []
+    i = 0
+    while i < len(parts):
+        for n in range(min(longest, len(parts) - i), 1, -1):
+            if '/'.join(parts[i:i + n]).strip() in _LEGITIMATE_SLASH_CREDITS:
+                out.append('/'.join(parts[i:i + n]).strip())
+                i += n
+                break
+        else:
+            part = parts[i].strip()
+            if part:
+                out.append(part)
+            i += 1
+    return out
+
+
 def _run_sanity_checks():
     """inline regression checks - `python -m lib.text` to run.
 
@@ -419,6 +451,12 @@ def _run_sanity_checks():
     assert render_credit('AC/DC') == 'AC_DC'  # Legitimate slash credit -> rendered with '_'
     assert render_credit('') == ''
     assert render_credit(None) == ''
+
+    # split_slash_credit: '/' only, allowlist kept whole
+    assert split_slash_credit('A/B') == ['A', 'B']
+    assert split_slash_credit('AC/DC') == ['AC/DC']
+    assert split_slash_credit('Simon & Garfunkel') == ['Simon & Garfunkel']
+    assert split_slash_credit('') == []
 
     # normalize_artist: canonicalise artist string for use in file paths
     assert normalize_artist('Artist feat. Other') == 'Artist feat. Other'

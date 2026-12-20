@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, Shuffle } from 'lucide-react'
-import { api, playlistFileName, type LibraryRow } from '@/services/api'
+import { api, playlistDisplayName, playlistFileName, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
@@ -172,7 +172,7 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
         await api.applyOps(playlistName, [{ op: 'add', paths }])
         queryClient.invalidateQueries({ queryKey: ['playlists'] })
         queryClient.invalidateQueries({ queryKey: ['album', id] })
-        showToast?.(`Added ${paths.length} track(s) to "${playlistName}"`, { type: 'success' })
+        showToast?.(`Added ${paths.length} track(s) to "${playlistDisplayName(playlistName)}"`, { type: 'success' })
       } catch (err) {
         toastError?.(`Failed to add to playlist: ${err}`)
       }

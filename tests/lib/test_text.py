@@ -12,6 +12,8 @@ from lib.text import (
     strip_feat_clause,
     split_artists,
     primary_artist,
+    split_slash_credit,
+    _LEGITIMATE_SLASH_CREDITS,
 )
 
 
@@ -118,3 +120,45 @@ class TestSplitArtists:
         checking PACKAGE_OVERVIEW.md first.
         """
         assert split_artists("A and B") == ["A and B"]
+
+
+class TestSplitSlashCredit:
+    """U-12: artist pages split credits on '/' only, allowlist stays whole."""
+
+    def test_splits_on_slash(self):
+        assert split_slash_credit("A/B") == ["A", "B"]
+        assert split_slash_credit("Run The Jewels/El-P/Killer Mike") == [
+            "Run The Jewels", "El-P", "Killer Mike",
+        ]
+
+    def test_strips_whitespace_and_drops_empty_parts(self):
+        assert split_slash_credit(" A / B ") == ["A", "B"]
+        assert split_slash_credit("A//B/") == ["A", "B"]
+
+    def test_single_artist_is_one_element(self):
+        assert split_slash_credit("Solo") == ["Solo"]
+
+    def test_empty_and_none(self):
+        assert split_slash_credit("") == []
+        assert split_slash_credit(None) == []
+        assert split_slash_credit("  /  ") == []
+
+    def test_allowlist_stays_whole(self):
+        for credit in _LEGITIMATE_SLASH_CREDITS:
+            assert split_slash_credit(credit) == [credit]
+
+    def test_allowlist_inside_a_longer_credit(self):
+        assert split_slash_credit("AC/DC/Someone") == ["AC/DC", "Someone"]
+        assert split_slash_credit("Someone/AC/DC") == ["Someone", "AC/DC"]
+        assert split_slash_credit("A/T/O/S/B") == ["A/T/O/S", "B"]
+
+    def test_allowlist_needs_an_exact_match(self):
+        # spaces around the slash mean two credits, as in render_credit
+        assert split_slash_credit("AC / DC") == ["AC", "DC"]
+        assert split_slash_credit("XAC/DC") == ["XAC", "DC"]
+
+    def test_does_not_split_on_other_separators(self):
+        # unlike split_artists, which also splits on ',', '&', 'x', 'vs'
+        assert split_slash_credit("Simon & Garfunkel") == ["Simon & Garfunkel"]
+        assert split_slash_credit("Tyler, The Creator") == ["Tyler, The Creator"]
+        assert split_slash_credit("A x B") == ["A x B"]

@@ -99,7 +99,7 @@ export function Sidebar({
   const handleUndo = useCallback(async (name: string) => {
     try {
       await api.undoPlaylist(name)
-      showToast?.(`Undo for "${name}"`, { type: 'success' })
+      showToast?.(`Undo for "${playlistDisplayName(name)}"`, { type: 'success' })
       setMenuPlaylist(null)
     } catch (err) {
       toastError?.(`Undo failed: ${err}`)
@@ -109,7 +109,7 @@ export function Sidebar({
   const handleRelink = useCallback(async (name: string) => {
     try {
       await api.relinkPlaylist(name)
-      showToast?.(`Ghosts relinked for "${name}"`, { type: 'success' })
+      showToast?.(`Ghosts relinked for "${playlistDisplayName(name)}"`, { type: 'success' })
       setMenuPlaylist(null)
     } catch (err) {
       toastError?.(`Relink failed: ${err}`)
@@ -118,11 +118,13 @@ export function Sidebar({
 
   const handleRename = useCallback(async (name: string) => {
     if (!prompt) return
-    const newName = await prompt('Rename playlist', `Enter a new name for "${name}":`, name)
-    if (!newName || newName === name) return
+    const current = playlistDisplayName(name)
+    const typed = (await prompt('Rename playlist', `Enter a new name for "${current}":`, current))?.trim()
+    if (!typed || typed === current) return
     try {
-      await api.renamePlaylist(name, newName)
-      showToast?.(`Renamed to "${newName}"`, { type: 'success' })
+      // the backend renames the file verbatim, so the extension goes back on here
+      await api.renamePlaylist(name, playlistFileName(typed))
+      showToast?.(`Renamed to "${typed}"`, { type: 'success' })
       setMenuPlaylist(null)
     } catch (err) {
       toastError?.(`Rename failed: ${err}`)
@@ -130,7 +132,7 @@ export function Sidebar({
   }, [prompt, showToast, toastError])
 
   const handleDelete = useCallback(async (name: string) => {
-    if (!(await confirm?.(`Delete playlist "${name}"?`, 'This cannot be undone.'))) return
+    if (!(await confirm?.(`Delete playlist "${playlistDisplayName(name)}"?`, 'This cannot be undone.'))) return
     try {
       await api.deletePlaylist(name)
       showToast?.(`Playlist "${name}" deleted`, { type: 'success' })

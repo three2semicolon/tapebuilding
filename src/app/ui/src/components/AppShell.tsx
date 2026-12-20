@@ -183,7 +183,7 @@ export function AppShell({ className }: AppShellProps) {
             onSubmit={() => {}}
           />
 
-          {/* Persistent bottom player bar (72px) */}
+          {/* Persistent bottom player bar (height: --player-bar-h) */}
           <PlayerBar onOpenQueue={() => setQueueDrawerOpen(true)} />
           {queueDrawerOpen && (
             <QueueDrawer open={queueDrawerOpen} onOpenChange={setQueueDrawerOpen} />

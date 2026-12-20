@@ -4,7 +4,8 @@
 
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, type Playlist } from '@/services/api'
+import { api, playlistDisplayName, type Playlist } from '@/services/api'
+import { useLocalStorageState } from '@/utils/useLocalStorageState'
 import { LayoutGrid, List } from 'lucide-react'
 import { PlaylistCard } from './PlaylistCard'
 import { PlaylistRow } from './PlaylistRow'
@@ -20,22 +21,13 @@ interface PlaylistsViewProps {
 
 export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: PlaylistsViewProps) {
   const [newName, setNewName] = useState('')
-  const [layout, setLayout] = useState<'cards' | 'list'>(() => {
-    try {
-      return localStorage.getItem('playlistsLayout') === 'list' ? 'list' : 'cards'
-    } catch {
-      return 'cards'
-    }
-  })
-  const toggleLayout = () => {
-    const next = layout === 'cards' ? 'list' : 'cards'
-    setLayout(next)
-    try {
-      localStorage.setItem('playlistsLayout', next)
-    } catch {
-      /* storage unavailable: layout just won't persist */
-    }
-  }
+  // same key as before, so a saved layout survives the switch to the hook
+  const [layout, setLayout] = useLocalStorageState<'cards' | 'list'>(
+    'playlistsLayout',
+    'cards',
+    (v): v is 'cards' | 'list' => v === 'cards' || v === 'list'
+  )
+  const toggleLayout = () => setLayout((l) => (l === 'cards' ? 'list' : 'cards'))
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['playlists'],
@@ -57,7 +49,7 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
   }
 
   const handleDelete = async (name: string) => {
-    if (!(await confirm?.(`Delete playlist "${name}"?`, 'This cannot be undone.'))) return
+    if (!(await confirm?.(`Delete playlist "${playlistDisplayName(name)}"?`, 'This cannot be undone.'))) return
     try {
       await api.deletePlaylist(name)
       refetch()

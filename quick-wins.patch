@@ -1,0 +1,963 @@
+diff --git a/src/app/main.py b/src/app/main.py
+index 94bd407..3f37f98 100644
+--- a/src/app/main.py
++++ b/src/app/main.py
+@@ -254,6 +254,13 @@ def _is_spa_route(full_path: str) -> bool:
+     return not any("." in seg for seg in segments)
+ 
+ 
++# Files Vite copies from ``ui/public`` to the root of ``dist``. Only these are
++# served from the root: the fallback below refuses any other dotted path.
++_ROOT_PUBLIC_FILES = frozenset({
++    "favicon.svg", "favicon.ico", "favicon-32.png", "apple-touch-icon.png",
++})
++
++
+ # Serve the built React SPA for any route not handled by the API routers.
+ # Registered LAST so /api, /files, /static, /assets all take precedence.
+ if _DIST_DIR.is_dir():
+@@ -263,6 +270,11 @@ if _DIST_DIR.is_dir():
+         """Serve index.html for any non-API path so client-side routing works."""
+         if full_path.startswith(("api/", "files/", "static/", "assets/")):
+             return Response(status_code=404)
++        if full_path in _ROOT_PUBLIC_FILES:
++            public_file = _DIST_DIR / full_path
++            if public_file.is_file():
++                return FileResponse(str(public_file))
++            return Response(status_code=404)
+         # Path traversal payloads that survive URL normalization (e.g. httpx
+         # resolves /files/../escape.txt to /escape.txt) can reach here, as
+         # can file-like paths. See _is_spa_route for what counts as a route.
+diff --git a/src/app/routers/pages.py b/src/app/routers/pages.py
+index 6750905..2eb7e74 100644
+--- a/src/app/routers/pages.py
++++ b/src/app/routers/pages.py
+@@ -6,9 +6,10 @@ are replaced by the React SPA fallback in app.main. This module keeps only
+ """
+ import csv
+ import os
++from pathlib import Path
+ 
+ from fastapi import APIRouter
+-from fastapi.responses import Response
++from fastapi.responses import FileResponse, Response
+ 
+ from app.config import APP_TITLE
+ from lib import config as lib_config
+@@ -74,6 +75,12 @@ def _read_playlist_rows(path):
+     return rows
+ 
+ 
++_FAVICON = Path(__file__).resolve().parent.parent / "ui" / "dist" / "favicon.ico"
++
++
+ @router.get("/favicon.ico")
+ def favicon():
++    """The built tapedeck icon; 204 when the SPA hasn't been built."""
++    if _FAVICON.is_file():
++        return FileResponse(str(_FAVICON), media_type="image/x-icon")
+     return Response(status_code=204)
+diff --git a/src/app/ui/index.html b/src/app/ui/index.html
+index 20a6924..05e250a 100644
+--- a/src/app/ui/index.html
++++ b/src/app/ui/index.html
+@@ -3,6 +3,8 @@
+   <head>
+     <meta charset="UTF-8" />
+     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
++    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
++    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+     <title>tapedeck · the crate</title>
+   </head>
+diff --git a/src/app/ui/public/apple-touch-icon.png b/src/app/ui/public/apple-touch-icon.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..eb30f8fe4e4fa50976da91f02aaaf56fdcce7573
+GIT binary patch
+literal 10677
+zcmbU{WmuG5unR1(^wJ$m2?Ekm5(`LwG`KWNEFdl2-60^|DbkIUq=d9ccSuNwblvs-
+zzklwJci(5{oq5ijnKOANN?lbR51R@b007`AD#&Ug-;Mts5C-yBd<=sR0ATl3l!a=0
+zW*_BvIT_95>~?jz9G~a9b0^uw){$++1!4`%hX*o1uoO!<Air6RauD-Gpq%l)uQM{s
+zRK89Yr{^k7xL#|2j#+0#$z)xTrJed)EXEPji||5otVdC%7^&x4NUc2Lx?XkhzZm?c
+z)_nM4At|r&#jS6-N|0Au%<A>i@ySE8%n*N+tn}62zv{}$$_bC{j=o#?U)RK17oE2Y
+z8H$dXp_b7aOz2g*(HWrRlLH<@-}D|$BK9#c<_&-?U9I6QF?Uhha85Ms+T-yA|H8y;
+z0Rfnfj?VJ(a^<-fo)@tuV`4&uuAqw+u>fHCVzQ0OX5?c?ohthiTX&58QoXQf*(`2}
+zYp1Fs8$&S(I5^?4+D{S$*iTL}MlH~}-G8Shx#|r7P*Fn`7m1R&;U=~D)YR1IlcALf
+zCjmDDYEtVl`e$j`={l$w!BR5pc!*h&)feeekqoc?K7{v%P-aFJolwfkN-Lp^5CKq(
+zMJb4qazh3_`k&5IcLAm0XmQr>-?uSvctC?4tnF&`Go|M?S8LY(I-@+9Gu|a9qvn=&
+z>sRdM%Kp}+nA@BR&FBHn0wO~b;+Y!cj;*Nv&Z#{f9dx0}*}msfQ8JB-1M9{3UWXh=
+zn2F7P1+|0#dq&vsYFQaY7PhDn;-jP33>z()wFsV5mo*$ZKZN;#ZMSvYf1y}7uM!o8
+zc6Jb#>mjyw6CbF;z-!6D*($7&%UDUo;-5D(!%6vv+_(w^eDn{xTv2Omwg&9|b!~}7
+z7DIuLNSebq>aVvZ-quF{C4wcJjSkvWL;?I2LyXk8pBO73LWrIT;L<1kwaewLD$M#!
+zv9+!2ulWsXBi{(t{(3>q&`^ibOxVFuQ8a_56qpzd&35dRdvn;=l9%%b6KdZz^VE`q
+zkP67m%9;@;aP$POBM`}$L7F`N^^h)bqy?C*KlVdl)`^#AAJf>_*vr`9Yy;cfJAmNp
+z;LOZ?B>3@q%lZ20cWo&OD<hxuYZc1TQGl~X9g}9+C_%2j-7mDC(uqMlf3sqoxm?Z7
+zLwtV|o_;e~I+f+zS<X}PrX!3^$J4?Ods(DCbz#Q4`{dKryb&c&ha&X)b!@vXwbo=@
+z9G<S0ma@}C-@)@6<HI)zN_TVs%z=I$!#AM7PfB;j9rIr6xe;^EUP!FT`FYd0Yc#7w
+zx84(fr<GmWr8{`OUf=@N!39PiNgo3?Cv@>5WbL1F(sB9?QAq(eBPOlz#3TI^aM2J6
+znDTR$-3Bpnl0Pf#>5w?99h`!m^VIs2(NcXg2CMG94gu}nxLrzWlRkP7-wz@gc(;;%
+zsy4K?==0*Y&Z?^DtbplCXen7#k?)?Yi?o1{P{kEfhWv8+H&IYUF><5ms6V<1P=ydR
+z4w6Y;#jUM+ESbbb0&mO;nDS)T9@iHyQ@0vxr-E-E%mOg_-iAiyD`L}n8u#&2f3;I$
+zmX^Vdt)CnNbO-+~N(DF1;!^NZV-rke!m;2uNgq+y71}qRfq}B9^{tfqoe^_FAa;{8
+zzY=y88){s1EPmUiRA~;kgHIpr-~V_I19X?`6lhfmJjF&z3AnQkn6d#QyJdkTXI9<p
+zcv><tAv04`g~yMJ;Y-CV#(({){(BJxXYIzdUy}YJ6>wN~^6mBm5{cyND%F!@)vW_N
+zI@q0*0+$~!tBGwr=7F|u;27t-$1Ul3A-$yO(_={H9-Psi50~qf1w>*zNLBl~Z&k<x
+z0kBia1L1nZgW6qN@0y>c!j1~Iv++zLTsL{>fS>aqXef2YAomDA1$J^RN}7|oIa8>$
+zt#X3daxv<EtQ^+qUJ2Skto<!zRa{VAUx!^P_V3aqjqFl<qr#C=N;b{KFp9jTRyn|z
+zM6&)qe3TIQPR}SOS2WreLev|T`C-cktG-cYsyq}FUpXG<AFd_|JqZNqEwTXZQo)dg
+zn~CrYEEiZUP(24MU8$?oN5Vvjcqz-AJcayArvGm@?)jt*VeHs5goGd<Mjuce7a+v|
+z{;z-)B!CdRDgH<qcL>rBWB^G?cc+rg12taRfPf{WzS}a`IL(&OgurnZF2hyef3l_s
+ziw@jSaJrUe&`1SYfw!^XOO72G8++ZHG&Wo*?4S)-qKJ>Q1Bt})&W&HG*}2h|>fu-%
+zj=keC`C;JGM<=P@=PV;mI!8*{<7Lu`)R-X!O=Sv#fD4YDqT_mf&!C9TAc;l~H`90b
+zbhstqgdT=_Z(1PaoYqj(AFkLJ!@HY1GeU(==ib&;gg_Kc<M-u;u6?*+Jq(Pa9C;D@
+zturva2Gp8kPudf=;|OyxF!QUSuFpQ5&G0G7|71^n2?TM{){ExW!s|CRi}}h3ch^iQ
+za1a<Fa7CQd#>qA-{^p}4{GHP{Nj(iU(JM{`h7`rE%#wFo<KYvGJ1q*9nqX$6UF?QN
+zGAKx~hc%`R{5Q88sb=4TmdVYD%Et~RChX|$>-CyxIorn@x}mhLf~YtQ@IdQ(=~VE|
+z{%pIoINUa!`Z`YOXC@Pjjn;Be=fOP0>_&pgV*^k|7aQ>@dWEhj939!2lm3u6w0Vnr
+z-+4QoTEC!K%BXG1t<9Ht#}pQR;4ttIeaqw^_X>8vgMTyt?QMaii3aUL<y)h&!TF5?
+zTyv|jJLJzIxR<JvemS-Ie%s~_w}zGFdRP<J18*Sweer_@zVt@-R}7zM@N*ucawmB>
+z7yvp=muwmQ1pcCUV^%RKQl~nB!{@g!jRqRWZ|!K#FC+>mE<=G_3Jk;+wH7^QB&}~1
+zyxAiSgAw7|!onRjc=uoJrPnrOOzrO+xh*MTH_x#R&kAfczV2YaQt?W(@iow*N%vn>
+z^o>8ZzsQE?Cgf*Ordk%b!|_Nevd=9L^VKnr2CLtz)BI6v#A;Vse%2%7W1M)G7vVRf
+z9N2xU?D$tP!X5%t?TM=1j`~(%-g!)ep^H=`OI5I<p*VBn{)cQea()?ovhX|avvKO0
+z-gxpbhw#@i(r8l5>e|LZMYJacE_3+PH7fva5#Lm`Dm|v-@9H9@MB*<#_9f1GapO;j
+zy=IIAe*w%~lxrN4LI2P!4e-h+;G8(F#WIxtG5vJ)I<|XKsVA!c>?z(}0S{klr~wlX
+zEKP3dJX5&0Hj#&geqX=QR!8Q+417?b62}x}sJsX$$4vu|f;G)*uZ30J>4O@Nc-=PV
+z$3qDuH})=XBV9*pV|&1as;#sEa6!rt>tw5Ro!{TOCFx_+H26qB<S-Xr9g@`iqM!c_
+zUl(WtURUj*V+R!nT8c5n(S}KHfHFaqB&ekMcE+UT2WgDPn%Gszb+hOgwgYtpqE3Ys
+z#KYGRT1+;u26=dX6rc)Xk6A(GFql+P6K1(2H-xV8czN*C;|A>h?Ewdu<{*eO;fpRD
+zlu21B=x}3)s-wK0po-sv6I>=nTZrm{$j<F038j2DG6v#8q%-0dH3Lzj*pEpWdzZsv
+zoGwn5W9D*ws9t=e3))uc5Ph|#(w?sfx+!B$U7HWQeK*Y@NP@mpDh1Q$@5Z%JoNo?2
+z8q#o7;wEMQksy7PEV=<?Xmm0Y0_;g5s<wrKs1h4zV^szsumuDn^0J~aXRfDevni@O
+zk3M;B<>lqL^P-_MSkF?qcYxAr9>B>bGAdA9vHNXu@^)}Ak8t`x4?+CaWDjvIr^xwR
+zPNQa|dr{WV)CW%BB&gozqc$um*$Bsn!Ir~MIB@@#)?OSD@Cc-bHv+ZuHT0?arYv#P
+zb?G83m5a3`-f&B`M5sP7KnQQ>b_|<A7q7ZdS7`6y?Z=JSKKkfLpTbY6ZLASe7%igS
+zndfn4J;wIRJyG?3zO5B)>8rcx+!Chq<_$PJd<yJ3T%V#t0`CdNu52wJo2xGCuP4PJ
+z1Y#R6MhrDjuwuK+8|oVyhcZRnpI*h#n;z`AyB?nO{OE*x8UvufG2FR2b%|1n%Xhk4
+zchviJcWo@N+FH~;nLmkJzt4K5g4K1}N#w7)s5|wzb)Z&|#Ak``l__joG4PSk?hn8C
+z9ZjEoRwhLootn8cjE#X3+ups`sK^Bd#C+OMA6&AWR~GdjR{eyw&igNr5*%(16EjJk
+za$4be`*8THW+Uyn6YWJj0aPjY2<Bu&eb$1ub9k4@E1b}~BXn*4%l5>~*pl-2X0)m0
+z0>>5wkP(}=>r;>|Ncjs21&OYOT2>RKa-BU68uzN1%;N))GU`3e$0rX}ihGsK$k^gc
+zea48X&%f&XXmq&h1|oRlO6}0K^&S_$SWecZZZcCtmu#?L-1uS4<B9g<@JRa2aen0+
+ziTYZ+6U#=OMoyF^cc?4{ozfP4t}m&h{hw}n|BGKRPd)VTa6a&@Arnd9Gwx{bv=Dz^
+zJ&U&*?nam2Mc!%e#gZIn`YdkM-xdkF1NFVp*r_Suj@XYUPcsvzD_wV9jS3x}CfS-)
+zZ{Ok@d)47RU#j^>UR}o*R(61<lGK%$s6w*uC4_w`lBa4pqt4HTR~I~h&)Z0(IsH{=
+z$B@WDP%hr6C=?B-jQx=Je93?4d(WVxYz`;{4FZ2e7knA&$C+^Kk$iR{e)%$*5U9ls
+zED=yrGV{F7VY<ocdhjTolGyA&9_o8dSnpU=Xh!}6P7v^z6VP{mw8Hkv*(&FYRZ4yn
+zB00IubN@uY)<cbaXPm2botu-IF-x+Bg!@ewX-!89rscNt9y<vt|GF^Qop;1p!1F$N
+zEhoxg-K(2yeVdkQbjDtf=j#dH$-Lk#SlA}l?=U^4Jv#yOi>#xYujI`|E%Q+DZ)@pD
+zuykmh!A_!$xcO~zsloTsTx+PBhoqg=KA-t0?oy)X)t`6H>yPG6Mm{RM#6O2nxqZYn
+z<G&5*Dlw5Y{CqMdcse^V`3MyEAra>Q(qbniDBa!+b_H;iH;wt(E{HDo^pI#O5~Q*e
+z&AZ;LnTPE*BEE0Fj;E1`3b0v4CZK9jmcKFyxj)oiR1us`)m-Iwyph;3kW&g`P#5;%
+z!>W?GR$z~N`lR?pDvt7px>8XGW4y_u-3#}VLmEBc1P0=5a!7`T_F>^=+~eN-TF54m
+z(C&9F2*{W<5HVm+-;RCY&_<;EeuoJ}a&;sU`_ACXY|wx{zeN}WGH%?$QKDgZxH&er
+z)|V62#Kyrb4bEOM@G5{Moo;ep$8zvNKxk;}+V9e~TufjwwsX^_<Jo3^FY)2`vuK{T
+zb3RU$R)CU{I^K90b)~HmlcNDa`c71esDTMPL|8uIe~rtXC0mVmu|G}BbVprw)7GCb
+z9s9zw(xB*6oi$Rx=~<o4W;MgG06%{Y{|B|INl|&vc$AT(y(3!brQ=ruzILP?K>*Di
+zc@R<!WWxS-;QK}VKDVlDCPd%Y#0Wfkz3}@^Z;n@8X0N8$>Gk<vRt!6hMIdvayc=+?
+z?}Me?(iAVz2BqICJRwApy$87}4ZXAm$t7EH<(@_Q*(*$b8KtP8CuaAfz0j@2jlH@C
+z2~2B*@3t*{KNr1G*r#uO6m;X=*Jz%`flp5)9V&tCC+(DZ4}aemCuQ(Xo#M{M+GmNK
+zJ4`epT6i(<ujsHIU6({TloVu#EKoT+%_N@ovhoHVhBg1@Qb@CI^<AS`@JS#ow4kkx
+zCg34204L^E9u7D0@4ZP(yCv!CpZ*=~Cm=Ik>Nhyc@s!-wJf>nqMmgV*vIw@!@l)2s
+z#>Ff7dHOR2=CPF`Ji9_LlFIZ}Y$1%4(COg@Ow`p*7n3$B!@8AcS<)aaeADBM`}YN0
+z?{*^LC}0<q?lum@C(K6;Yo~8PuWJdj;6ocpV!DRPB8_`vLm)cZ=%07&BbZJfoKiA>
+z7L&K?upH;xLLVD-qKP8Fr;-1_hQ{8n*XfupLh^5YILivfD^$XuqMMV;gZ*`{R!#%Y
+z&La6cXCy0j_q`add0zfi0#{vgIWBU1gb6=@Erke))EZc%_VC0l01f_`C*{1>Y=+UW
+z)6>|MyGXK6gT)v|<dmqDuk}5aTmY;;R+%#VHoZ8~Tyf0Tb5(@Q8E6eqPUDI-jBbz|
+z!BtR9Nczk?1z&2dk|6B4mVu_F^yklb;)qa1Aq?v*=pIJruf=C?5sVGelijTbs|^eF
+z7rfHnDTKml=^Xcm$;aKeq4^VHqn`z3(7l%d;ZZW=3|oHesVuxa3E$iA<HHrBoxg(z
+z8iQ8E#2NzlkF83B>kjxSs%?uNSBmxylzZz3+&y{=q~QN4-#<CD@Y;^v=f3sMy$$}%
+zM&q%49>&HVv)$M`iVH=pX*#5?>uBwitrE18-yBNx?`Yb7Wb^v)nO^zy4SkvkFF6ib
+zYTi;<27t!xS7qDXc{Zf+Fu1X_oqp+S$4A&QWkWSHNWjb))4)LNpRJ|3xre4k<_nt7
+z%*6D%^>eCUA;rb!N>E-tqON0vv8E+_@mMZc)bhPQ^}nN=+pceM<@@J^<g&JOIw`vP
+zM18;1I)b+bG2lz*l_xNeG?;CAT1W0|<zdFvq6q);Qs-yu1Q|s`_?GBR#EXEC<D$ne
+z=~^T!@>j+J$y4e4UnwHmz0dkeO=LKaV+n_GwGQ1bb>Oc*?9^acb>_3{KP0F2pKTnx
+z-|%W}H*TC|d+C0PMDF`UZ4z#;oSf3HVYpe?^8Kxs7a<1b)D8WA&%sq$iyDSWVtuJi
+zg|>5CVTf^CQz?+N=#lyD@QBkwVe62^hqtV~pn+2-jE_&Z7xSIBe#t3=8k$5h&QUQ*
+zNfg7woAVC{F*^GPEKPQ9tKToECyX0C=~Am;kt&Pa^K`>eJj#4wq22FV9PGKCE^n)b
+zwyzO53CUA8gI31!2h{g<?tbF?HHLxR1js}wWWKosZLkef-H>SHD2r&_3ws9VWvy?2
+zusYBS&y6ryla1@+*8WV4^J&OdWdC8qdy(GBg0O02?4Edj;%>QHWP!DJ;$Q5fY~IvC
+z?QHA^t7$O{P~%{4t}`K{*>^C%BU0qiFt3#qVR_6Z&(ecfLqI=@BU0$wXy$xxusfPA
+z0ZK~dB4G@`f@0?Q5PBN<`={f?Txo<HC!(lWK;knsTrsNWNkHQ2tm0p~6oOXP5ySBJ
+zC#l3!nJqGOTua&HaD0-~<SY?1x3v{(wp*0s>yM07*FNlSwp8UM4s&eUOrrRge0bUf
+zjG9$v3>>!L$cmsKmi?Z&A_sH6$T4}~>K)X|*9d$NQBpEYP91>jeNf@WVMiuSy~7o+
+z`W*ePL~#i$Kg$ATLsb^#SEk<kN;sq4-6xsrj#>8WBlTPSkF?Kc*uC<%v{G;P50cJP
+zv4h&;W<D!9*Ux-0!2c9VeW$sr1_Ew|xrRKSTEtyO;bOY(8ecBwa~Pz-+WG3pbm(1|
+zzYk2H_~Jk^&#Uvd6Gq;*1MkYNKT5a+p9lY|%WK1=)1!$GvsA>z|LnZQHFBCEHpd|H
+zMt5v@)Z%Ix3jpcMpzgX{IB*)N;&48^0enYyPgbV9TX}p`^u1lps@s=|;dyho{k2B`
+zQ$HfEli;c62&q|fQwBjq=DlwnXAm+d?2NJxgakPG2w$0!kuc|sR}vxJ(tbgK0Nvf)
+zQ42>MewhVEr=)w`z2{&ZXA}}{XRt}|{HxUY{zc8ekIoGovf0}NF2WoWy=ck%D<fE^
+z8ASDp1p@r<20r{W`lFLs*SHDve6-{NM@Cc&zOAl)q`NZH@D!DW@4m+BJ$e55LL<OZ
+zFxTr`CtLV+<R%fhrV@arq<TU%GXX@5+gZbd^i}66F{hLC%ket&`k|lv`p7RYIZLEO
+zN$-CB7m(O}O&>tX{q#Wyz(Ds^9y`6>-lFswzdpr7-<J6k9bo-emmk-$&t7w)jZ(vp
+znITPZ@c4D03nMDU-T`gz;7JPxhb~v|$2{Bq)LD0AEP>`{HyrU%(g)Qrgi7hSQ6Aq-
+zi9THA*siy|_Es~b8S!P6R-dP01$Lg5=JjS$@1OR5{95?<&B1~X?pCk`E8?uu#GSY(
+zNDe+&ggMVJ`W{y|%{%={p`cQdHyf|9e3fjk@Y!fm7PvMdbuV$ASzb8VdwKmrL(eGu
+z`KHuk-DytoaMcU^&nu3HyqNsO4`2t@^VVgyDNRpnn;nIFbDFe*Ty{yBM6#hTxBrVt
+zZ?MSn!o2^4T!YWh!;fqAWUr@rjCTHODNYWiPofHfp*S#p@%ukVk@AkKH?zs@OIc0m
+z7HsdM+1M=^KYyPx%Z2yo55B5k1VUl3=f`mo#lCoa{V=+^F>59MFtH}~jWK|m*wo*W
+zUE=J|%+2@GYN*K?Pdq*Kn<{gv7CQ~}&9@u1Jt~WXQUStG72pRI#=zq4Np);l)OW88
+zB2y~JARvKwnqwJJT79D`%CnXb^faCBBvfcVvc5X~HaZ>4$AoGdS9Ej|zSaHe*0~Mf
+zx?W^{Pv(2`D-Vt7FZ?1S2<K5z_DFXli-FEV-M~cfC49pRB^=`ylO(@U!{Gqa!S!cN
+zy84Fvit-V8aaVnQWD2^_YN;itnwAo*Wf)xjt=;*256(|d71^e^Oo4yA5abn;mcNsE
+z0KTEq2CMw|Mdx1?%b*T=_$f0JrAkdSZvJuMB~bOprwvQrSXGvA0;d~DZjvz+!g5$>
+zhMOZC|F56n<wnjOXhSXl2&8PL?px}*VfQAW@11I*Ms_JsZ1jW$>891$cqlS9Ag;|v
+zy{mJ^LFeKPEd3c4kADc<JHx8|?9)AN&05~}BW$;&na(qO2s{`U0*I#ErT9F`4qVlF
+zf-%5)`%W6OD|M3P8{b-pCGmFAdg|@x9XNf1$Rg8&q=^MoS;Xw-a!8Ga8d9{fUXhZa
+zzu4n^lVbEGTu*tUzXUfNryI1$Q^6Dbdh}&%K3)ShlXYKZ@Baf79n5vg&5UjNGT~3n
+z8zH&L-Jmq3FtK*kEkPc@k~7ZE#!Kzk{0Xcg|1mtLnCJqXC-;ubdD2icgy{95?1x%<
+z>CxOczKb}*zZ76X)HQi89l`3`d0GY{Q<aHW@GO<824Om-kBJ{;{m|><K?(}!M|470
+zaDMq`I$Q>E0b#!_tBe9<8!J<^WA3hv@In}gfMSa`(yW0jl`GwZ-+5CFzO*h;H`a@*
+zAAX;GD1keY`y}!qEK(2tI}oHE^l@tVrM9+?%<WU-1PERQ7r`%oe^8K;d3C^!WZMOb
+zs?V-HGu`)LrNQ{Dl=Zhc_Vc9P?sSl}o4ub!PTW!=&en(DfqH%QwAyp8;uxtnMyc7+
+zllp8Pwu_z#`uZpp6t(zp<Q0N83IvWH_p4w5TPesIRz?A3+lQ^9QqId#@UD$OW-*>}
+zzy(8Y(n=b*egEZ)e&9KwhfH8fxWVuBqa*n`A1kYtfaX~(J~uU`pq?Os*Iljj)Drb}
+z-@k#bcih!=-hCuC%BiK{^Z!dp0nJ0PETV35t2HDy=A&fc@9o(zFj#^VOK~EgWo3lK
+zgvhSPU~W#tq>nH7Z9gwt3BdW~`T6RO&}WO|3zfl}NvrP6qW*V#4h)NH-;tHHPeiSc
+z{0qauVC=s(V(Q!1YAx~wQfg|FSIuq^vW5bY?AaP$ddrj<wk#7oQk7@3rb(V)3ED!Q
+zHr_65%anq4C<y(ijcnCMEVf8qExg_8zuOWpjKA6881yVA3URsV4tw(B;mR119su15
+zM1u6uzm%8Z>}p#TQPUjDHo3XTH?o{h$0*n$OP2_T!6*o<Ipv$e9)pyny-`bPlwy5s
+zFX+y-F+4Vjy>!r<%b>8vL)Z|v?JAvmd6yW`-OS?Mc3)R>1YU-D8b^~=Z6g`YGod|x
+zYhL*mBsZxS2?nAJ@4O59i8n#L5H%CGFh4gNcFgo>Wj`y@lt$7<YoISyIJr?~9kJa4
+zPh#P582m#4mA5FOo)NtKsf$zaJ_9RQ+C%0o*|`~^gbLZ!p=jvpmQ1ZZW$G#+6jK6u
+zl$gHu$%@q@i9!=`#gw?@Yn(Cc4D!EvP_(<d_r~c>l54yvSb`VqTEAX|=X?+gW{7py
+z4*!X7ULq5lA4J&I*jP`st%K9MhY{9Z-^NRQ(nu>ek?1dc<!Wa{Ca2fj+#DgM{<aOz
+zR?JX)ZdNAibOpJs?jeqjw$J#f)YMTlJi;G@77JY6<*Q?G`1_pg4;L1qR*6GuxkUCe
+zWxj45dVf+TWwN$Vew*|27^9a>#^eP2uMRv=oft?O#T`uC`$O5iDjw0ttV|+Gqgels
+zw=H+1jd5Zqb5y9ie{SDcoNvDdwSBzmbN=jDI(>L)XKyb*i;kkoqE{Zf#M{flZ7qva
+zS)O^P@q+{r4i2@iI%2}9`y*|OOy<lds#TFyVK6O=o*W~;-q${omz2;5-SK#`ccsQl
+zSATva$Iz?{xy8YgECD{(t~t@ovIOQ{+M1bu?S{jKQ^9m+GP_9S#jzcv#yK3?ip3rm
+zy@0DJyKYs+;H|`u9cd)7d=P64Z=}_hBlul%?Ea6WEanR(ExRc`xsid;*9ewEbOxf?
+zyW}NjUy5d01ZTtLi<t%H5m!miU!yEsdm6`b0xnDjGS2l#g?Z409*_+T1tu~pUjvZm
+zzb9@1POYmAfxVWDcK4*S)|cN@;U*>%_}Lm@6vhzfl32y{Du@295GuEdp%bjV&chMb
+zPADhz`Tl)_leXp}ogb!#eFOq_Y=hTWc#57=^+@;eM<pgJvo&Mz$vvoX+y)(HJMUnJ
+zAQ{V^eMA!0cP-bto8Rxm*M9LYhPdB70|KcVel}l#kwyw%F#9e}Ws}eK*BX<sQIjp}
+zU6csUD{2o&))_ys#Df=(K7U^lS$wW=v;`|xhV7ox?}-^B4>UU=j4IcjaWiv-!ctTr
+z^~?Hkc&UQp33zqU9iXXn;~&VNj(#?HO&SUoUY>~%Z^w^g)~okRfG3q;4_^abcCU#M
+zh9;kCvQHcPh?}vLY*26G_TFlTj^|cmO_XP<s}(Q@C8zbCeHyH@=pj{q+S7AfD9qT5
+z7J>O|p}9ZZStT^1kGNx-!Bbdb9YSfRi$1Ya#oNLM4KOz>QMGkbrODHqh=Wb_LdC_z
+z&Jqn$;~t(e1ntDa_ZPkY(un{Kut^q+(W+3HBQTs7QaEaF%5B$6wM6iYzcdKMU(-e;
+ze~@;}#=^=(S~>O!y+6Ghj;)J?xNIoHC+Lcst%kO7{8d$!)26!B-aBHR?QhDvC|D@m
+zDYD3pIb4j_vkVT#0zncKF=2HdAWu7WK2pKho8A+lMFGW{60)-<@y6RaZpwAnmt+><
+z81gSMN^{soVVb<;BeQ<MCi+e~X4&zLH2CPsz{as^Hia<CQYP#-LOOW160S#vPj~d)
+z$(th866%5<kO>Ofg>OueeyKK!K8}AJVvdlKCL5r^VyxBtQeGv$ZY8G|Wyh<|wu9O-
+z>ntq3AhX~<)S3djU&@Qfi#o1QKMn%v2)ePo%0uJMLH)@4BLzhvX>SkvV1icVFeCev
+z0?lAin0GRw8O_J}aaa&}za_#Q8@X<!$v_12+&<q+6Z_fl9|Q=@P2*?m8=Ztgj1CuK
+zk9v5?s&3Swokpl@GOQvr?;)k>l+Bg}yT5r4@7IllQ~BX(j=jju5V{yP9xnv5;8b@n
+zpSL0}-xvoOLkqhu_%nLzNJ^o>JhMqffrd|5TUMIrFAxk5ejllsO{EgL9asHHb5D9Q
+zzDo@&;$=b@Z-PFWG(J(8v>d4_KnA(iA%z)L36vO#>G4xXIMOz8NuGqp3r{bRf|DJM
+zf~uM6h?ULb^Y_)!{QY~i-bCxzT}KOou)3jyD^nxF5ph$6L>)d(lB@oX|L)ZqQ#pA&
+z`C2u{sCb3KS7?2B5@@;ytGn<>S+*4rnhcZavx}yHLKO%_b0Z||A8UAy-!5LuCd+1O
+ze~9dHT{~GDBG;s1FP#6IorJyIcqhkc&_ObaYl5z>Z#3nG9^Qbpv<T$1=}96}#m(-n
+zaO{e|s>T;?#zBd0eo7aX2Jhw8R0S9)wTgn0Su+j26%zvKZ%ldi$!9jo7gN4u8iZ}a
+zcmeTuXSivivOsobK7WjFXnxj`)A1{`$a3IQq{wmcC)j8umoj$AG(OHcKEzt^=kK}x
+zg&P4thljP~75#hpw~FXwI>zDqUNc`Z`6aV$co&E%5CU*JJyYQv*}1wtVed`0wtMe&
+zObMEiRt8=)xIPpVtho#){H1REO0<n(&K(61@&kJKek~3uAX7!#sT#t*!$7IYO2RLu
+z-&Z2VoULcQIJg-;LzK}Z(Qh2af8q94)|MpHE~^ir8$DXKSSutsaazd|-$qCCh5*7b
+z{NJMp=cB3;YH)JPPvm|FEjVE;49Rsu7&TE!0W{#U)&3>al8*}Pk#Q!b>2RKq5)u+N
+zKjxWs&n#F|c?Qddn++Dm&EckYNI^cFg{vp&^sZcIj1xKEk#QzBt!If!7@mPa7?ge{
+zr$yWd2n1Z=<d)vOg~2VB@%vPQ!WcHZ$|VCIQ2~(y0~iMjaW!;5gPx+cVBhVK-$w&8
+zQnp~lXpf()ggU*8>*{)lYC2E>43Is_5&`T6$}!U+bgUAA(0nVvBu5RPu%v{=+72jw
+z`Ax{=-0!k*O94(65#Ae-vZb(bzu#ZldA*|?7nh%!nkog5GB9YNNJd@5-(^YfFDR&m
+zWAO49cYh7iq9OxKF5{*sNJ-qze@^Xw$K77d70YeUrk$?WTFr%O^6lZbd6qsA*3b@u
+z%~U%m02QFnaHpH!MDIqN6&X=5X$k=a&2}O#xd0?K<lQ#G4h{~wQS>a|k#iUwe|+}E
+z;%ybpOYp)l_&ElficiW;-ZVImWFZk`U0g0ARVOH-0ZP8S5Z$W%0<@Kks;PS23I=t+
+zj~M@Lj6S{Eq*N9i@Zpy-_Zmmrip?E*LECKIyKLLD7l6~Wt`B{TOHHc~xkSy;UEZRf
+zrs;gWnRtw>%#SLy4+}3|dqAd7z9fA!<h9CCVE*2qW+zeX>-LplI3XV}koQ`JUL_b6
+znyk^;c8|oRS7IhYwTh&qC^~3IPMQe5ehr(jv-4Yhx6d6NZI?y)lx))6lYoY}dHc5c
+zh~tv{-^Wg*dPG+oC32is{#TcY^7_+$1dcaiLJpG1i#|HQy`iKP&u=V@^})^NPl~r|
+z0q1o>U3WuFc=csvEEETr1GECarl$)5lUi#&7aZ4bI&wGP9zXtotD)iYxnSdJf%y5Q
+z47Cr1%d~ee)dC!Uy-U@Wk<Fy}<T7LLq($6PN4WWC@U?h?lGlII;9`~^#e;ZSm>f2W
+zM8W?+YLd-=f(GOwKeO_T*QJU%a%3qmTe!G1v|VpxNpLg!OG$aHbCBZI^3N_N5KxRR
+z)|Xi1n{X^YPn*|B=FP0$(wIt1`=0g)UJb-8J#dRRR)1EAq+hCbGh(F;%pgsS(xGNm
+z)0J@;4bH=Ae$mu<&^l;9U?J$yIhdhdw)c-lmJyQY({UMC)p40i{^ljuMk`!bgIef2
+zk28$7!QDt%N!b$#f6w9g=<@L^odPq_2Szgt);}+0pJFir+vyFj376_R-*(e7gN)^D
+z0^Ka?;yBEP&?78KnQ7i(&*EbEAN%wa{nG;;MO9st6ExWN-_%+mc=(%1*Pkuahe6rD
+z?Cj`o)PkCHK^%{vfAl(v;Rv3v_D(PsgjQY}IUo0wf$?~$6>xu76ZkVT6PKK`c3?mb
+zMF4Uyu=0EwmlxPg-n7Xr!dn5v1qO{9cZ|o=n6omrH3~gtSMkUYJO33AiBwQvH`Uu%
+ze$P#di={XL-IAB|Jd86zEqIGT^>cdK75dBS9KlN*6>5m|91Xply9I87Q>pZr<~f=V
+z8iC|X&6buzR8yIR&AyZfYE5hqlqpN;)*lR*W@q^Zl&(0Rsmb;4xCDT)TajZsyVU){
+z<X#>qL{XuKfBqDtrfSv1{T~yGufx<DBJ5BSr#fVa@N0KaMp7it_{uAm%jVBkPM&-%
+oUW|o@V^oxvM_;h~=6t3v`|^9ds`xY>IgSZXe5)#3Eo~b7KOu`NBLDyZ
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/app/ui/public/favicon-32.png b/src/app/ui/public/favicon-32.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..13049ac565354f8ce53f9624fd1ac4ef3ec4c3f9
+GIT binary patch
+literal 1557
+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
+Hu0mjfPPPQ_
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/app/ui/public/favicon.ico b/src/app/ui/public/favicon.ico
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab3a72ffd33e562be02bf43db57c7699ba7d8b51
+GIT binary patch
+literal 5012
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/src/app/ui/public/favicon.svg b/src/app/ui/public/favicon.svg
+index 6893eb1..0d39d3e 100644
+--- a/src/app/ui/public/favicon.svg
++++ b/src/app/ui/public/favicon.svg
+@@ -1 +1,11 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="48" height="46" fill="none" viewBox="0 0 48 46"><path fill="#863bff" d="M25.946 44.938c-.664.845-2.021.375-2.021-.698V33.937a2.26 2.26 0 0 0-2.262-2.262H10.287c-.92 0-1.456-1.04-.92-1.788l7.48-10.471c1.07-1.497 0-3.578-1.842-3.578H1.237c-.92 0-1.456-1.04-.92-1.788L10.013.474c.214-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.471c-1.07 1.498 0 3.579 1.842 3.579h11.377c.943 0 1.473 1.088.89 1.83L25.947 44.94z" style="fill:#863bff;fill:color(display-p3 .5252 .23 1);fill-opacity:1"/><mask id="a" width="48" height="46" x="0" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#000" d="M25.842 44.938c-.664.844-2.021.375-2.021-.698V33.937a2.26 2.26 0 0 0-2.262-2.262H10.183c-.92 0-1.456-1.04-.92-1.788l7.48-10.471c1.07-1.498 0-3.579-1.842-3.579H1.133c-.92 0-1.456-1.04-.92-1.787L9.91.473c.214-.297.556-.474.92-.474h28.894c.92 0 1.456 1.04.92 1.788l-7.48 10.471c-1.07 1.498 0 3.578 1.842 3.578h11.377c.943 0 1.473 1.088.89 1.832L25.843 44.94z" style="fill:#000;fill-opacity:1"/></mask><g mask="url(#a)"><g filter="url(#b)"><ellipse cx="5.508" cy="14.704" fill="#ede6ff" rx="5.508" ry="14.704" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -4.47 31.516)"/></g><g filter="url(#c)"><ellipse cx="10.399" cy="29.851" fill="#ede6ff" rx="10.399" ry="29.851" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -39.328 7.883)"/></g><g filter="url(#d)"><ellipse cx="5.508" cy="30.487" fill="#7e14ff" rx="5.508" ry="30.487" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.814 -25.913 -14.639)scale(1 -1)"/></g><g filter="url(#e)"><ellipse cx="5.508" cy="30.599" fill="#7e14ff" rx="5.508" ry="30.599" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.814 -32.644 -3.334)scale(1 -1)"/></g><g filter="url(#f)"><ellipse cx="5.508" cy="30.599" fill="#7e14ff" rx="5.508" ry="30.599" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="matrix(.00324 1 1 -.00324 -34.34 30.47)"/></g><g filter="url(#g)"><ellipse cx="14.072" cy="22.078" fill="#ede6ff" rx="14.072" ry="22.078" style="fill:#ede6ff;fill:color(display-p3 .9275 .9033 1);fill-opacity:1" transform="rotate(93.35 24.506 48.493)scale(-1 1)"/></g><g filter="url(#h)"><ellipse cx="3.47" cy="21.501" fill="#7e14ff" rx="3.47" ry="21.501" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.009 28.708 47.59)scale(-1 1)"/></g><g filter="url(#i)"><ellipse cx="3.47" cy="21.501" fill="#7e14ff" rx="3.47" ry="21.501" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(89.009 28.708 47.59)scale(-1 1)"/></g><g filter="url(#j)"><ellipse cx=".387" cy="8.972" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(39.51 .387 8.972)"/></g><g filter="url(#k)"><ellipse cx="47.523" cy="-6.092" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 47.523 -6.092)"/></g><g filter="url(#l)"><ellipse cx="41.412" cy="6.333" fill="#47bfff" rx="5.971" ry="9.665" style="fill:#47bfff;fill:color(display-p3 .2799 .748 1);fill-opacity:1" transform="rotate(37.892 41.412 6.333)"/></g><g filter="url(#m)"><ellipse cx="-1.879" cy="38.332" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 -1.88 38.332)"/></g><g filter="url(#n)"><ellipse cx="-1.879" cy="38.332" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 -1.88 38.332)"/></g><g filter="url(#o)"><ellipse cx="35.651" cy="29.907" fill="#7e14ff" rx="4.407" ry="29.108" style="fill:#7e14ff;fill:color(display-p3 .4922 .0767 1);fill-opacity:1" transform="rotate(37.892 35.651 29.907)"/></g><g filter="url(#p)"><ellipse cx="38.418" cy="32.4" fill="#47bfff" rx="5.971" ry="15.297" style="fill:#47bfff;fill:color(display-p3 .2799 .748 1);fill-opacity:1" transform="rotate(37.892 38.418 32.4)"/></g></g><defs><filter id="b" width="60.045" height="41.654" x="-19.77" y="16.149" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="c" width="90.34" height="51.437" x="-54.613" y="-7.533" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="d" width="79.355" height="29.4" x="-49.64" y="2.03" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="e" width="79.579" height="29.4" x="-45.045" y="20.029" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="f" width="79.579" height="29.4" x="-43.513" y="21.178" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="g" width="74.749" height="58.852" x="15.756" y="-17.901" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="7.659"/></filter><filter id="h" width="61.377" height="25.362" x="23.548" y="2.284" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="i" width="61.377" height="25.362" x="23.548" y="2.284" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="j" width="56.045" height="63.649" x="-27.636" y="-22.853" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="k" width="54.814" height="64.646" x="20.116" y="-38.415" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="l" width="33.541" height="35.313" x="24.641" y="-11.323" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="m" width="54.814" height="64.646" x="-29.286" y="6.009" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="n" width="54.814" height="64.646" x="-29.286" y="6.009" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="o" width="54.814" height="64.646" x="8.244" y="-2.416" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter><filter id="p" width="39.409" height="43.623" x="18.713" y="10.588" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_2002_17158" stdDeviation="4.596"/></filter></defs></svg>
+\ No newline at end of file
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
++  <title>tapedeck</title>
++  <rect width="64" height="64" rx="12" fill="#5f6839"/>
++  <rect x="6" y="14" width="52" height="38" rx="5" fill="#7c4e2a" stroke="#c3b69a" stroke-width="3"/>
++  <rect x="12" y="19" width="40" height="13" rx="2" fill="#c3b69a"/>
++  <circle cx="23" cy="25.5" r="5" fill="#261132"/>
++  <circle cx="41" cy="25.5" r="5" fill="#261132"/>
++  <circle cx="23" cy="25.5" r="2" fill="#c3b69a"/>
++  <circle cx="41" cy="25.5" r="2" fill="#c3b69a"/>
++  <path d="M22 52 L26 40 H38 L42 52 Z" fill="#261132" stroke="#c3b69a" stroke-width="2" stroke-linejoin="round"/>
++</svg>
+diff --git a/src/app/ui/src/components/AddSongsPanel.tsx b/src/app/ui/src/components/AddSongsPanel.tsx
+index 74d607d..63773d3 100644
+--- a/src/app/ui/src/components/AddSongsPanel.tsx
++++ b/src/app/ui/src/components/AddSongsPanel.tsx
+@@ -5,7 +5,7 @@
+ 
+ import { useCallback, useEffect, useState } from 'react'
+ import * as DialogPrimitive from '@radix-ui/react-dialog'
+-import { api, playlistFileName, type Playlist } from '@/services/api'
++import { api, playlistDisplayName, playlistFileName, type Playlist } from '@/services/api'
+ import { ListMusic as PlaylistIcon, Plus, Check } from 'lucide-react'
+ import { type ToastShowOptions } from '@/components/ui/Toast'
+ 
+@@ -191,7 +191,7 @@ export function AddSongsPanel({
+                     }}
+                   >
+                     <PlaylistIcon size={14} strokeWidth={2} />
+-                    {pl.name}
++                    {playlistDisplayName(pl.name)}
+                     {selected.has(pl.name) && <Check size={14} strokeWidth={2} />}
+                   </button>
+                 ))}
+diff --git a/src/app/ui/src/components/AlbumView.tsx b/src/app/ui/src/components/AlbumView.tsx
+index 623d109..aba1523 100644
+--- a/src/app/ui/src/components/AlbumView.tsx
++++ b/src/app/ui/src/components/AlbumView.tsx
+@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
+ import { useNavigate, useParams } from 'react-router-dom'
+ import { useQuery, useQueryClient } from '@tanstack/react-query'
+ import { Play, Shuffle } from 'lucide-react'
+-import { api, playlistFileName, type LibraryRow } from '@/services/api'
++import { api, playlistDisplayName, playlistFileName, type LibraryRow } from '@/services/api'
+ import { TrackTable } from './TrackTable'
+ import { TrackMenu } from './TrackMenu'
+ import { TagEditorDialog } from './TagEditorDialog'
+@@ -172,7 +172,7 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
+         await api.applyOps(playlistName, [{ op: 'add', paths }])
+         queryClient.invalidateQueries({ queryKey: ['playlists'] })
+         queryClient.invalidateQueries({ queryKey: ['album', id] })
+-        showToast?.(`Added ${paths.length} track(s) to "${playlistName}"`, { type: 'success' })
++        showToast?.(`Added ${paths.length} track(s) to "${playlistDisplayName(playlistName)}"`, { type: 'success' })
+       } catch (err) {
+         toastError?.(`Failed to add to playlist: ${err}`)
+       }
+diff --git a/src/app/ui/src/components/LibraryView.tsx b/src/app/ui/src/components/LibraryView.tsx
+index 1183d56..8a5c266 100644
+--- a/src/app/ui/src/components/LibraryView.tsx
++++ b/src/app/ui/src/components/LibraryView.tsx
+@@ -7,7 +7,7 @@ import { LibraryTabs } from './LibraryBrowse'
+ import { useState, useCallback, useEffect, useRef } from 'react'
+ import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query'
+ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+-import { api, playlistFileName, type LibraryParams, type LibraryRow } from '@/services/api'
++import { api, playlistDisplayName, playlistFileName, type LibraryParams, type LibraryRow } from '@/services/api'
+ import { TrackTable } from './TrackTable'
+ import { TrackGrid } from './TrackGrid'
+ import { TrackMenu } from './TrackMenu'
+@@ -289,7 +289,7 @@ export function LibraryView({
+       try {
+         await api.applyOps(playlistName, [{ op: 'add', paths }])
+         queryClient.invalidateQueries({ queryKey: ['playlists'] })
+-        showToast?.(`Added ${paths.length} track(s) to "${playlistName}"`, { type: 'success' })
++        showToast?.(`Added ${paths.length} track(s) to "${playlistDisplayName(playlistName)}"`, { type: 'success' })
+       } catch (err) {
+         toastError?.(`Failed to add to playlist: ${err}`)
+       }
+diff --git a/src/app/ui/src/components/PlaylistCard.tsx b/src/app/ui/src/components/PlaylistCard.tsx
+index 5d262b2..9f24c98 100644
+--- a/src/app/ui/src/components/PlaylistCard.tsx
++++ b/src/app/ui/src/components/PlaylistCard.tsx
+@@ -2,7 +2,7 @@
+  * PlaylistCard - individual playlist shown in the sidebar grid.
+  */
+ 
+-import type { Playlist } from '@/services/api'
++import { playlistDisplayName, type Playlist } from '@/services/api'
+ import { CoverImage } from './CoverImage'
+ 
+ interface PlaylistCardProps {
+@@ -23,8 +23,8 @@ export function PlaylistCard({ playlist, onClick, onDelete, selected = false }:
+       onClick={() => onClick(playlist.name)}
+     >
+       <CoverImage playlist={playlist} />
+-      <div className="name" title={playlist.name}>
+-        {playlist.name}
++      <div className="name" title={playlistDisplayName(playlist.name)}>
++        {playlistDisplayName(playlist.name)}
+       </div>
+       <div className="meta">
+         <span className={`tag ${kindLabel}`}>{kindLabel}</span>
+diff --git a/src/app/ui/src/components/PlaylistDetailView.test.tsx b/src/app/ui/src/components/PlaylistDetailView.test.tsx
+index a3cb8fd..877ad06 100644
+--- a/src/app/ui/src/components/PlaylistDetailView.test.tsx
++++ b/src/app/ui/src/components/PlaylistDetailView.test.tsx
+@@ -65,18 +65,45 @@ describe('PlaylistDetailView title', () => {
+     )
+ 
+     const heading = () => screen.getByRole('heading', { level: 2 })
+-    await waitFor(() => expect(heading()).toHaveTextContent('One.m3u8'))
++    await waitFor(() => expect(heading()).toHaveTextContent('One'))
++    expect(heading()).not.toHaveTextContent('.m3u8')
+ 
+     // start a rename, then switch playlists from the sidebar
+     await user.click(screen.getByRole('button', { name: 'rename' }))
+-    expect(screen.getByRole('textbox')).toHaveValue('One.m3u8')
++    expect(screen.getByRole('textbox')).toHaveValue('One')
+     await user.click(screen.getByRole('button', { name: 'go two' }))
+ 
+-    await waitFor(() => expect(heading()).toHaveTextContent('Two.m3u8'))
++    await waitFor(() => expect(heading()).toHaveTextContent('Two'))
+     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+ 
+     await user.click(screen.getByRole('button', { name: 'go one' }))
+-    await waitFor(() => expect(heading()).toHaveTextContent('One.m3u8'))
++    await waitFor(() => expect(heading()).toHaveTextContent('One'))
++  })
++  it('renames with the extension put back, while the box shows the name without it', async () => {
++    vi.spyOn(api, 'getPlaylist').mockResolvedValue({
++      name: 'Mix.m3u8', kind: 'local', source_id: null, cover: null, etag: 'e',
++      edited: false, entries: [], ghosts: [], duration: 0,
++    } as never)
++    const rename = vi.spyOn(api, 'renamePlaylist').mockResolvedValue({ ok: true, name: 'Best.m3u8' })
++    const user = userEvent.setup()
++
++    render(
++      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
++        <MemoryRouter initialEntries={['/playlist/Mix.m3u8']}>
++          <Routes>
++            <Route path="/playlist/:name" element={<PlaylistDetailView />} />
++          </Routes>
++        </MemoryRouter>
++      </QueryClientProvider>
++    )
++    await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Mix'))
++    await user.click(screen.getByRole('button', { name: 'rename' }))
++    const box = screen.getByRole('textbox')
++    await user.clear(box)
++    await user.type(box, 'Best')
++    await user.click(screen.getByRole('button', { name: 'save' }))
++
++    await waitFor(() => expect(rename).toHaveBeenCalledWith('Mix.m3u8', 'Best.m3u8'))
+   })
+   it('filters rows by title/artist/album, hints that reordering is off, and plays the filtered list', async () => {
+     const e = (id: number, artist: string, title: string, album: string, exists = true): PlaylistEntry => ({
+diff --git a/src/app/ui/src/components/PlaylistDetailView.tsx b/src/app/ui/src/components/PlaylistDetailView.tsx
+index 578cb8c..a0e3341 100644
+--- a/src/app/ui/src/components/PlaylistDetailView.tsx
++++ b/src/app/ui/src/components/PlaylistDetailView.tsx
+@@ -10,6 +10,7 @@ import { useNavigate, useParams } from 'react-router-dom'
+ import { useSelectedPaths, useSelectionStore } from '@/store/useSelectionStore'
+ import {
+   api,
++  playlistDisplayName,
+   playlistFileName,
+   type PlaylistDetail,
+   type PlaylistEntry,
+@@ -58,14 +59,14 @@ export function PlaylistDetailView({
+ 
+   const etagRef = useRef<string | null>(null)
+   const [isEditing, setIsEditing] = useState(false)
+-  const [editName, setEditName] = useState(name)
++  const [editName, setEditName] = useState(() => playlistDisplayName(name))
+   const [filter, setFilter] = useState('')
+ 
+   // The route reuses this component when only :name changes (sidebar clicks),
+   // so state seeded from `name` goes stale: drop any half-done rename.
+   useEffect(() => {
+     setIsEditing(false)
+-    setEditName(name)
++    setEditName(playlistDisplayName(name))
+     setFilter('')
+   }, [name])
+ 
+@@ -322,11 +323,11 @@ export function PlaylistDetailView({
+   }, [name, queryClient, refetch])
+ 
+   const handleDeletePlaylist = useCallback(async () => {
+-    if (!(await confirm?.(`Delete playlist "${name}"?`, 'This cannot be undone.'))) return
++    if (!(await confirm?.(`Delete playlist "${playlistDisplayName(name)}"?`, 'This cannot be undone.'))) return
+     try {
+       await api.deletePlaylist(name)
+       queryClient.invalidateQueries({ queryKey: ['playlists'] })
+-      showToast?.(`Playlist "${name}" deleted`, { type: 'success' })
++      showToast?.(`Playlist "${playlistDisplayName(name)}" deleted`, { type: 'success' })
+       navigate('/library')
+     } catch (err) {
+       toastError?.(`Delete failed: ${err}`)
+@@ -334,15 +335,17 @@ export function PlaylistDetailView({
+   }, [name, queryClient, navigate, confirm, showToast, toastError])
+ 
+   const handleRenameSave = useCallback(async () => {
+-    if (!editName.trim() || editName === name) {
++    const typed = editName.trim()
++    if (!typed || typed === playlistDisplayName(name)) {
+       setIsEditing(false)
+       return
+     }
+     try {
+-      await api.renamePlaylist(name, editName.trim())
++      // the backend renames the file verbatim, so the extension goes back on here
++      await api.renamePlaylist(name, playlistFileName(typed))
+       queryClient.invalidateQueries({ queryKey: ['playlist', name] })
+       queryClient.invalidateQueries({ queryKey: ['playlists'] })
+-      showUndoToast(name, `Renamed to "${editName.trim()}"`)
++      showUndoToast(name, `Renamed to "${typed}"`)
+     } catch (err) {
+       toastError?.(`Rename failed: ${err}`)
+     }
+@@ -618,8 +621,12 @@ export function PlaylistDetailView({
+                       autoFocus
+                       value={editName}
+                       onChange={(e) => setEditName(e.target.value)}
+-                      onBlur={() => setIsEditing(false)}
+-                      onKeyPress={(e) => e.key === 'Enter' && setIsEditing(false)}
++                      onKeyDown={(e) => {
++                        // no onBlur here: blurring on the way to the save
++                        // button closed the editor before the click landed
++                        if (e.key === 'Enter') void handleRenameSave()
++                        else if (e.key === 'Escape') setIsEditing(false)
++                      }}
+                       style={{
+                         fontFamily: 'var(--font-display)',
+                         fontSize: 20,
+@@ -631,7 +638,7 @@ export function PlaylistDetailView({
+                       }}
+                     />
+                   ) : (
+-                    name
++                    playlistDisplayName(name)
+                   )}
+                 </h2>
+                 <SourceBadge source={playlist.kind} />
+@@ -660,7 +667,7 @@ export function PlaylistDetailView({
+               <button
+                 className="btn small"
+                 onClick={() => {
+-                  setEditName(name)
++                  setEditName(playlistDisplayName(name))
+                   setIsEditing(true)
+                 }}
+               >
+diff --git a/src/app/ui/src/components/PlaylistRow.tsx b/src/app/ui/src/components/PlaylistRow.tsx
+index b7f4a9d..196d8d5 100644
+--- a/src/app/ui/src/components/PlaylistRow.tsx
++++ b/src/app/ui/src/components/PlaylistRow.tsx
+@@ -2,7 +2,7 @@
+  * PlaylistRow - compact one-line playlist entry for the list layout.
+  */
+ 
+-import type { Playlist } from '@/services/api'
++import { playlistDisplayName, type Playlist } from '@/services/api'
+ import { CoverImage } from './CoverImage'
+ 
+ interface PlaylistRowProps {
+@@ -22,7 +22,7 @@ export function PlaylistRow({ playlist, onClick, onDelete }: PlaylistRowProps) {
+   return (
+     <div className="playlist-row" onClick={() => onClick(playlist.name)}>
+       <CoverImage playlist={playlist} size={40} />
+-      <div className="name" title={playlist.name}>{playlist.name}</div>
++      <div className="name" title={playlistDisplayName(playlist.name)}>{playlistDisplayName(playlist.name)}</div>
+       <span className={`tag ${playlist.kind}`}>{playlist.kind}</span>
+       <span className="muted">
+         {playlist.count} track{playlist.count !== 1 ? 's' : ''}
+diff --git a/src/app/ui/src/components/PlaylistsView.tsx b/src/app/ui/src/components/PlaylistsView.tsx
+index 1214ee9..d53c001 100644
+--- a/src/app/ui/src/components/PlaylistsView.tsx
++++ b/src/app/ui/src/components/PlaylistsView.tsx
+@@ -4,7 +4,7 @@
+ 
+ import { useState } from 'react'
+ import { useQuery } from '@tanstack/react-query'
+-import { api, type Playlist } from '@/services/api'
++import { api, playlistDisplayName, type Playlist } from '@/services/api'
+ import { LayoutGrid, List } from 'lucide-react'
+ import { PlaylistCard } from './PlaylistCard'
+ import { PlaylistRow } from './PlaylistRow'
+@@ -57,7 +57,7 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
+   }
+ 
+   const handleDelete = async (name: string) => {
+-    if (!(await confirm?.(`Delete playlist "${name}"?`, 'This cannot be undone.'))) return
++    if (!(await confirm?.(`Delete playlist "${playlistDisplayName(name)}"?`, 'This cannot be undone.'))) return
+     try {
+       await api.deletePlaylist(name)
+       refetch()
+diff --git a/src/app/ui/src/components/Sidebar.tsx b/src/app/ui/src/components/Sidebar.tsx
+index 18576d6..dded807 100644
+--- a/src/app/ui/src/components/Sidebar.tsx
++++ b/src/app/ui/src/components/Sidebar.tsx
+@@ -99,7 +99,7 @@ export function Sidebar({
+   const handleUndo = useCallback(async (name: string) => {
+     try {
+       await api.undoPlaylist(name)
+-      showToast?.(`Undo for "${name}"`, { type: 'success' })
++      showToast?.(`Undo for "${playlistDisplayName(name)}"`, { type: 'success' })
+       setMenuPlaylist(null)
+     } catch (err) {
+       toastError?.(`Undo failed: ${err}`)
+@@ -109,7 +109,7 @@ export function Sidebar({
+   const handleRelink = useCallback(async (name: string) => {
+     try {
+       await api.relinkPlaylist(name)
+-      showToast?.(`Ghosts relinked for "${name}"`, { type: 'success' })
++      showToast?.(`Ghosts relinked for "${playlistDisplayName(name)}"`, { type: 'success' })
+       setMenuPlaylist(null)
+     } catch (err) {
+       toastError?.(`Relink failed: ${err}`)
+@@ -118,11 +118,13 @@ export function Sidebar({
+ 
+   const handleRename = useCallback(async (name: string) => {
+     if (!prompt) return
+-    const newName = await prompt('Rename playlist', `Enter a new name for "${name}":`, name)
+-    if (!newName || newName === name) return
++    const current = playlistDisplayName(name)
++    const typed = (await prompt('Rename playlist', `Enter a new name for "${current}":`, current))?.trim()
++    if (!typed || typed === current) return
+     try {
+-      await api.renamePlaylist(name, newName)
+-      showToast?.(`Renamed to "${newName}"`, { type: 'success' })
++      // the backend renames the file verbatim, so the extension goes back on here
++      await api.renamePlaylist(name, playlistFileName(typed))
++      showToast?.(`Renamed to "${typed}"`, { type: 'success' })
+       setMenuPlaylist(null)
+     } catch (err) {
+       toastError?.(`Rename failed: ${err}`)
+@@ -130,7 +132,7 @@ export function Sidebar({
+   }, [prompt, showToast, toastError])
+ 
+   const handleDelete = useCallback(async (name: string) => {
+-    if (!(await confirm?.(`Delete playlist "${name}"?`, 'This cannot be undone.'))) return
++    if (!(await confirm?.(`Delete playlist "${playlistDisplayName(name)}"?`, 'This cannot be undone.'))) return
+     try {
+       await api.deletePlaylist(name)
+       showToast?.(`Playlist "${name}" deleted`, { type: 'success' })
+diff --git a/src/app/ui/src/components/SyncPreviewPanel.tsx b/src/app/ui/src/components/SyncPreviewPanel.tsx
+index 45d4ad0..6e89aae 100644
+--- a/src/app/ui/src/components/SyncPreviewPanel.tsx
++++ b/src/app/ui/src/components/SyncPreviewPanel.tsx
+@@ -9,7 +9,7 @@
+ 
+ import { useCallback, useEffect, useState } from 'react'
+ import * as DialogPrimitive from '@radix-ui/react-dialog'
+-import { api, type SyncPreview } from '@/services/api'
++import { api, playlistDisplayName, type SyncPreview } from '@/services/api'
+ import { Icon } from './ui/Icon'
+ import { RefreshCw, Trash2, Link, AlertCircle, CheckCircle, Loader2 } from 'lucide-react'
+ 
+@@ -57,7 +57,7 @@ export function SyncPreviewPanel({
+     setBusy((prev) => new Set([...prev, name]))
+     try {
+       await api.refreshPlaylist(name)
+-      showToast?.(`Refreshed "${name}"`, { type: 'success' })
++      showToast?.(`Refreshed "${playlistDisplayName(name)}"`, { type: 'success' })
+       await loadPreview()
+       onSyncComplete?.()
+     } catch (err) {
+@@ -193,7 +193,7 @@ export function SyncPreviewPanel({
+                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+                       <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+-                        {p.name}
++                        {playlistDisplayName(p.name)}
+                       </div>
+                       <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, color: 'var(--outline-soft)', marginTop: 2 }}>
+                         <span style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>{sourceLabel}</span>
+diff --git a/src/app/ui/src/components/TrackGrid.tsx b/src/app/ui/src/components/TrackGrid.tsx
+index 5bd8fdf..cef79af 100644
+--- a/src/app/ui/src/components/TrackGrid.tsx
++++ b/src/app/ui/src/components/TrackGrid.tsx
+@@ -9,7 +9,7 @@
+  */
+ 
+ import { useCallback, useMemo, useRef, useState } from 'react'
+-import { type LibraryRow } from '@/services/api'
++import { playlistDisplayName, type LibraryRow } from '@/services/api'
+ import { MoreVertical } from 'lucide-react'
+ import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
+ import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
+@@ -181,7 +181,7 @@ export function TrackGrid({
+                 <div className="track-card-footer">
+                   <span className="track-card-duration">{durationStr}</span>
+                   {memberships.length > 0 && (
+-                    <span className="track-card-playlists">{memberships.join(', ')}</span>
++                    <span className="track-card-playlists">{memberships.map(playlistDisplayName).join(', ')}</span>
+                   )}
+                 </div>
+                 {menuActions && (
+diff --git a/src/app/ui/src/components/TrackMenu.tsx b/src/app/ui/src/components/TrackMenu.tsx
+index 5057787..2be5d42 100644
+--- a/src/app/ui/src/components/TrackMenu.tsx
++++ b/src/app/ui/src/components/TrackMenu.tsx
+@@ -13,6 +13,7 @@
+ import { useState, useMemo } from 'react'
+ import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
+ import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
++import { playlistDisplayName } from '@/services/api'
+ import {
+   ChevronRight,
+   Copy,
+@@ -65,10 +66,11 @@ export const MENU_COLLISION_PADDING = { top: 8, right: 8, bottom: 84, left: 8 }
+ 
+ /** A playlist name in a menu row: one line, truncated, full name on hover. */
+ function PlaylistName({ name, prefix = '' }: { name: string; prefix?: string }) {
++  const shown = playlistDisplayName(name)
+   return (
+-    <span className="track-menu-ellipsis" title={name}>
++    <span className="track-menu-ellipsis" title={shown}>
+       {prefix}
+-      {name}
++      {shown}
+     </span>
+   )
+ }
+diff --git a/src/app/ui/src/components/TrackTable.tsx b/src/app/ui/src/components/TrackTable.tsx
+index 5893c1e..a95ec11 100644
+--- a/src/app/ui/src/components/TrackTable.tsx
++++ b/src/app/ui/src/components/TrackTable.tsx
+@@ -26,7 +26,7 @@ import { closestCenter } from '@dnd-kit/core'
+ import { SortableContext, useSortable } from '@dnd-kit/sortable'
+ import { useVirtualizer } from '@tanstack/react-virtual'
+ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+-import { type LibraryRow, type PlaylistEntry } from '@/services/api'
++import { playlistDisplayName, type LibraryRow, type PlaylistEntry } from '@/services/api'
+ import { Icon } from './ui/Icon'
+ import { MoreVertical } from 'lucide-react'
+ import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
+@@ -526,7 +526,7 @@ function SortableTrackRow({
+       </div>}
+       {!hidden.has('added') && <div className="cell track-added">–</div>}
+       <div className="cell track-playlists membership">
+-        {memberships.length > 0 ? memberships.join(', ') : '–'}
++        {memberships.length > 0 ? memberships.map(playlistDisplayName).join(', ') : '–'}
+       </div>
+       <div className="cell track-duration numeric">{durationStr}</div>
+       {/* hover `...` button — opens the same menu content via DropdownMenu */}
+diff --git a/src/app/ui/src/index.css b/src/app/ui/src/index.css
+index 9a40a96..3ab3f1e 100644
+--- a/src/app/ui/src/index.css
++++ b/src/app/ui/src/index.css
+@@ -756,7 +756,25 @@ td.numeric, th.numeric { text-align: center; }
+   text-overflow: ellipsis;
+   white-space: nowrap;
+ }
++/* link-looking button: undo the global button chrome (3px border, offset
++   shadow, hover/active nudge, uppercase) so it reads as plain text */
++.player-bar-link,
++.player-bar-link:hover,
++.player-bar-link:active {
++  background: none;
++  box-shadow: none;
++  transform: none;
++  border-radius: 0;
++  text-transform: none;
++  letter-spacing: normal;
++  outline: none;
++}
+ .player-bar-link:hover { text-decoration: underline; }
++/* keyboard focus only; a mouse click leaves nothing behind */
++.player-bar-link:focus-visible {
++  outline: 1px dotted currentColor;
++  outline-offset: 2px;
++}
+ button.player-bar-title { display: block; }
+ .player-bar-info {
+   flex: 1;
+diff --git a/tests/app/test_favicon.py b/tests/app/test_favicon.py
+new file mode 100644
+index 0000000..cc7635f
+--- /dev/null
++++ b/tests/app/test_favicon.py
+@@ -0,0 +1,44 @@
++"""U-17: the tapedeck icon is served from the built SPA root.
++
++The SPA fallback refuses dotted paths and only /assets is mounted, so the
++icons Vite copies from ui/public to dist/ root need explicit handling.
++"""
++from pathlib import Path
++
++import pytest
++
++import app.main as main_module
++from app.routers import pages
++
++UI = Path(main_module.__file__).resolve().parent / "ui"
++
++
++def test_public_icons_exist_and_are_whitelisted():
++    for name in main_module._ROOT_PUBLIC_FILES:
++        assert (UI / "public" / name).is_file(), name
++    index = (UI / "index.html").read_text(encoding="utf-8")
++    for name in main_module._ROOT_PUBLIC_FILES - {"favicon.ico"}:
++        assert f"/{name}" in index, name
++
++
++def test_favicon_ico_serves_built_icon(client, monkeypatch, tmp_path):
++    ico = tmp_path / "favicon.ico"
++    ico.write_bytes(b"ICO-BYTES")
++    monkeypatch.setattr(pages, "_FAVICON", ico)
++    resp = client("GET", "/favicon.ico")
++    assert resp.status_code == 200
++    assert resp.content == b"ICO-BYTES"
++
++
++def test_favicon_ico_204_without_build(client, monkeypatch, tmp_path):
++    monkeypatch.setattr(pages, "_FAVICON", tmp_path / "missing.ico")
++    assert client("GET", "/favicon.ico").status_code == 204
++
++
++@pytest.mark.skipif(not main_module._DIST_DIR.is_dir(), reason="SPA not built")
++def test_fallback_serves_root_icons_but_not_other_dotted_paths(client):
++    resp = client("GET", "/favicon.svg")
++    if (main_module._DIST_DIR / "favicon.svg").is_file():
++        assert resp.status_code == 200
++        assert b"<svg" in resp.content
++    assert client("GET", "/escape.txt").status_code == 404

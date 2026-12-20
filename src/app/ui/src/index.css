@@ -23,6 +23,9 @@
 }
 
 :root {
+  /* height of the fixed player bar; everything that must clear it uses this
+     (see utils/playerBar.ts). A hidden bar sets it to 0. */
+  --player-bar-h: 72px;
   --bg: #5f6839;
   --bg-deep: #4e542f;
   --container: #7c4e2a;
@@ -403,7 +406,7 @@ p { color: var(--text-light); margin: 0 0 10px; }
   display: flex;
   flex-direction: column;
   overflow: auto;
-  padding-bottom: 72px; /* reserve player-bar height */
+  padding-bottom: var(--player-bar-h); /* reserve player-bar height */
 }
 .page-header {
   display: flex;
@@ -432,7 +435,7 @@ p { color: var(--text-light); margin: 0 0 10px; }
 .shell {
   display: grid;
   grid-template-columns: 300px 1fr;
-  grid-template-rows: 1fr 72px;
+  grid-template-rows: 1fr var(--player-bar-h);
   max-width: none;
   margin: 0 auto;
   background: var(--container);
@@ -711,7 +714,7 @@ td.numeric, th.numeric { text-align: center; }
   bottom: 0;
   left: 0;
   right: 0;
-  height: 72px;
+  height: var(--player-bar-h);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -756,7 +759,25 @@ td.numeric, th.numeric { text-align: center; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* link-looking button: undo the global button chrome (3px border, offset
+   shadow, hover/active nudge, uppercase) so it reads as plain text */
+.player-bar-link,
+.player-bar-link:hover,
+.player-bar-link:active {
+  background: none;
+  box-shadow: none;
+  transform: none;
+  border-radius: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  outline: none;
+}
 .player-bar-link:hover { text-decoration: underline; }
+/* keyboard focus only; a mouse click leaves nothing behind */
+.player-bar-link:focus-visible {
+  outline: 1px dotted currentColor;
+  outline-offset: 2px;
+}
 button.player-bar-title { display: block; }
 .player-bar-info {
   flex: 1;
@@ -837,7 +858,7 @@ button.player-bar-title { display: block; }
 /* ---------- queue drawer ---------- */
 .queue-drawer {
   position: fixed;
-  bottom: 72px;
+  bottom: var(--player-bar-h);
   left: 0;
   right: 0;
   height: 60vh;
@@ -909,9 +930,10 @@ button.player-bar-title { display: block; }
 }
 
 @media (max-width: 640px) {
-  .player-bar { height: 64px; padding: 0 12px; }
+  :root { --player-bar-h: 64px; }
+  .player-bar { padding: 0 12px; }
   .player-bar-progress { min-width: 80px; margin: 0 8px; }
-  .queue-drawer { bottom: 64px; height: 50vh; }
+  .queue-drawer { height: 50vh; }
 }
 
 /* ---------- track table rows (grid layout) ---------- */

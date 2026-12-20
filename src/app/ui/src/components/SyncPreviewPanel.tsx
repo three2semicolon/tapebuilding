@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { api, type SyncPreview } from '@/services/api'
+import { api, playlistDisplayName, type SyncPreview } from '@/services/api'
 import { Icon } from './ui/Icon'
 import { RefreshCw, Trash2, Link, AlertCircle, CheckCircle, Loader2 } from 'lucide-react'
 
@@ -57,7 +57,7 @@ export function SyncPreviewPanel({
     setBusy((prev) => new Set([...prev, name]))
     try {
       await api.refreshPlaylist(name)
-      showToast?.(`Refreshed "${name}"`, { type: 'success' })
+      showToast?.(`Refreshed "${playlistDisplayName(name)}"`, { type: 'success' })
       await loadPreview()
       onSyncComplete?.()
     } catch (err) {
@@ -193,7 +193,7 @@ export function SyncPreviewPanel({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
                       <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {p.name}
+                        {playlistDisplayName(p.name)}
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10, color: 'var(--outline-soft)', marginTop: 2 }}>
                         <span style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>{sourceLabel}</span>

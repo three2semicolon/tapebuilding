@@ -2,7 +2,7 @@
  * PlaylistCard - individual playlist shown in the sidebar grid.
  */
 
-import type { Playlist } from '@/services/api'
+import { playlistDisplayName, type Playlist } from '@/services/api'
 import { CoverImage } from './CoverImage'
 
 interface PlaylistCardProps {
@@ -23,8 +23,8 @@ export function PlaylistCard({ playlist, onClick, onDelete, selected = false }: 
       onClick={() => onClick(playlist.name)}
     >
       <CoverImage playlist={playlist} />
-      <div className="name" title={playlist.name}>
-        {playlist.name}
+      <div className="name" title={playlistDisplayName(playlist.name)}>
+        {playlistDisplayName(playlist.name)}
       </div>
       <div className="meta">
         <span className={`tag ${kindLabel}`}>{kindLabel}</span>

@@ -2,7 +2,7 @@
  * PlaylistRow - compact one-line playlist entry for the list layout.
  */
 
-import type { Playlist } from '@/services/api'
+import { playlistDisplayName, type Playlist } from '@/services/api'
 import { CoverImage } from './CoverImage'
 
 interface PlaylistRowProps {
@@ -22,7 +22,7 @@ export function PlaylistRow({ playlist, onClick, onDelete }: PlaylistRowProps) {
   return (
     <div className="playlist-row" onClick={() => onClick(playlist.name)}>
       <CoverImage playlist={playlist} size={40} />
-      <div className="name" title={playlist.name}>{playlist.name}</div>
+      <div className="name" title={playlistDisplayName(playlist.name)}>{playlistDisplayName(playlist.name)}</div>
       <span className={`tag ${playlist.kind}`}>{playlist.kind}</span>
       <span className="muted">
         {playlist.count} track{playlist.count !== 1 ? 's' : ''}

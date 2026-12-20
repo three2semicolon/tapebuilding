@@ -254,6 +254,13 @@ def _is_spa_route(full_path: str) -> bool:
     return not any("." in seg for seg in segments)
 
 
+# Files Vite copies from ``ui/public`` to the root of ``dist``. Only these are
+# served from the root: the fallback below refuses any other dotted path.
+_ROOT_PUBLIC_FILES = frozenset({
+    "favicon.svg", "favicon.ico", "favicon-32.png", "apple-touch-icon.png",
+})
+
+
 # Serve the built React SPA for any route not handled by the API routers.
 # Registered LAST so /api, /files, /static, /assets all take precedence.
 if _DIST_DIR.is_dir():
@@ -262,6 +269,11 @@ if _DIST_DIR.is_dir():
     async def spa_fallback_get(full_path: str):
         """Serve index.html for any non-API path so client-side routing works."""
         if full_path.startswith(("api/", "files/", "static/", "assets/")):
+            return Response(status_code=404)
+        if full_path in _ROOT_PUBLIC_FILES:
+            public_file = _DIST_DIR / full_path
+            if public_file.is_file():
+                return FileResponse(str(public_file))
             return Response(status_code=404)
         # Path traversal payloads that survive URL normalization (e.g. httpx
         # resolves /files/../escape.txt to /escape.txt) can reach here, as
