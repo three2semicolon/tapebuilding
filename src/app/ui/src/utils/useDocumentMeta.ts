@@ -10,10 +10,10 @@ import { useEffect } from 'react'
 
 export const APP_NAME = 'tapedeck'
 
-/** "Album — Artist · tapedeck": non-empty parts, then the app name. */
+/** "album · tapedeck": non-empty parts, forced lowercase, then the app name. */
 export function pageTitle(...parts: (string | null | undefined)[]): string {
   const shown = parts.map((p) => (p ?? '').trim()).filter(Boolean)
-  return [...shown, APP_NAME].join(' · ')
+  return [...shown, APP_NAME].join(' · ').toLowerCase()
 }
 
 const ICON_ATTR = 'data-tapedeck-icon'

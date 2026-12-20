@@ -31,7 +31,7 @@ const hrefs = () => Array.from(document.head.querySelectorAll('link[rel~="icon"]
 
 describe('pageTitle', () => {
   it('joins the non-empty parts and ends with the app name', () => {
-    expect(pageTitle('Album — Artist')).toBe('Album — Artist · tapedeck')
+    expect(pageTitle('Album', 'Artist')).toBe('album · artist · tapedeck')
     expect(pageTitle('"foo"', 'library')).toBe('"foo" · library · tapedeck')
     expect(pageTitle(null, '  ', undefined)).toBe('tapedeck')
   })

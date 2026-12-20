@@ -116,7 +116,7 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
   // tab title and icon: "Album — Artist · tapedeck" with the album's cover
   const firstCoverRel = tracks.find((t) => t.crate_rel)?.crate_rel
   useDocumentMeta({
-    title: data ? pageTitle(data.artist ? `${data.name} — ${data.artist}` : data.name) : null,
+    title: data ? pageTitle(data.name, data.artist) : null,
     icon: firstCoverRel ? `/api/library/cover?path=${encodeURIComponent(firstCoverRel)}` : null,
   })
 
