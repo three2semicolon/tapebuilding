@@ -787,7 +787,14 @@ td.numeric, th.numeric { text-align: center; }
   flex-shrink: 0;
 }
 .player-bar-volume-slider {
-  width: 80px;
+  width: 96px;
+  /* undo the global input box (padding + border + fill), which insets the
+     range track so min/max sit a quarter of the way in from each end */
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  box-sizing: border-box;
   accent-color: var(--outline);
 }
 .player-bar-queue-count {
@@ -1293,8 +1300,10 @@ td.numeric, th.numeric { text-align: center; }
   border: 3px solid var(--outline);
   box-shadow: 4px 4px 0 var(--accent-dark);
   min-width: 180px;
+  max-width: 280px;
   padding: 4px;
-  z-index: 100;
+  /* above the player bar (100) and the queue drawer (200) */
+  z-index: 300;
   color: var(--text-light);
   font-family: var(--font-body);
   font-size: 13px;
@@ -1316,6 +1325,12 @@ td.numeric, th.numeric { text-align: center; }
 }
 .track-menu-item.muted { opacity: 0.6; cursor: default; }
 .track-menu-icon { flex-shrink: 0; }
+.track-menu-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .track-menu-subarrow { margin-left: auto; flex-shrink: 0; }
 .track-menu-label {
   padding: 4px 10px;
@@ -1340,10 +1355,17 @@ td.numeric, th.numeric { text-align: center; }
 .artist-row:hover { background: var(--container-light); }
 .artist-name { font-weight: 600; }
 .playlist-rows { display: flex; flex-direction: column; margin-bottom: 16px; }
-.playlist-row {
+/* Scoped to the Playlists page list layout: these used to be bare
+   `.playlist-row` rules that also overrode the sidebar rows (flex, above) and
+   squeezed their content into the 44px first grid column. */
+.playlist-rows .playlist-row {
   display: grid; grid-template-columns: 44px 1fr auto auto auto auto; gap: 12px;
   align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--container-light); cursor: pointer;
 }
-.playlist-row:hover { background: var(--container-light); }
-.playlist-row .cover { width: 40px; height: 40px; margin: 0; border: 2px solid var(--outline); border-radius: 3px; overflow: hidden; }
-.playlist-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.playlist-rows .playlist-row:hover { background: var(--container-light); }
+.playlist-rows .playlist-row .cover { width: 40px; height: 40px; margin: 0; border: 2px solid var(--outline); border-radius: 3px; overflow: hidden; }
+.playlist-rows .playlist-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* sidebar playlist rows */
+.sidebar .playlist-row .cover { width: 32px; height: 32px; margin: 0; flex-shrink: 0; border: 2px solid var(--outline); border-radius: 3px; overflow: hidden; }
+.playlist-row-text { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }

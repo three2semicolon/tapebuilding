@@ -4,7 +4,7 @@
  * Uses TanStack Query with etag-based optimistic updates.
  */
 
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useSelectedPaths, useSelectionStore } from '@/store/useSelectionStore'
@@ -58,6 +58,13 @@ export function PlaylistDetailView({
   const etagRef = useRef<string | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [editName, setEditName] = useState(name)
+
+  // The route reuses this component when only :name changes (sidebar clicks),
+  // so state seeded from `name` goes stale: drop any half-done rename.
+  useEffect(() => {
+    setIsEditing(false)
+    setEditName(name)
+  }, [name])
 
   // Tag editor dialog state (edits one track at a time)
   const [editTagsPath, setEditTagsPath] = useState<string | null>(null)
@@ -611,7 +618,7 @@ export function PlaylistDetailView({
                       }}
                     />
                   ) : (
-                    editName
+                    name
                   )}
                 </h2>
                 <SourceBadge source={playlist.kind} />

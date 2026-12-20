@@ -2,9 +2,10 @@
  * DuplicateFinderView - review near-duplicate tracks in the crate.
  *
  * Groups tracks that share artist + title + disc number and have lengths
- * within ~2 seconds of each other (lib.tags.find_duplicates). Review-only:
- * no files are deleted or moved from here. The user can mark a "keeper"
- * per group so the other copies are visually flagged for removal.
+ * within ~2 seconds of each other (lib.tags.find_duplicates). Pick the copy to
+ * keep in a group, then "move others to duplicates/": the other copies are
+ * quarantined (journaled, undoable from the toast) and local playlists and
+ * manual links that pointed at them are re-pointed at the keeper.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -23,6 +24,7 @@ function fmtLength(seconds: number): string {
 
 export function DuplicateFinderView({
   showToast,
+  toastError,
 }: DuplicateFinderViewProps) {
   const navigate = useNavigate()
   const [groups, setGroups] = useState<DuplicateGroup[] | null>(null)
@@ -30,9 +32,12 @@ export function DuplicateFinderView({
   const [error, setError] = useState<string | null>(null)
   // group key -> path of the track to keep
   const [keepers, setKeepers] = useState<Record<string, string>>({})
+  // group keys with a resolve request in flight
+  const [busy, setBusy] = useState<Record<string, boolean>>({})
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  // `quiet` refreshes the groups without swapping the list for the spinner
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true)
     setError(null)
     try {
       const data = await api.getDuplicates()
@@ -45,7 +50,7 @@ export function DuplicateFinderView({
   }, [])
 
   useEffect(() => {
-    load()
+    void load()
   }, [load])
 
   const handleBack = () => {
@@ -54,10 +59,55 @@ export function DuplicateFinderView({
 
   const handleKeep = (groupKey: string, path: string) => {
     setKeepers((prev) => ({ ...prev, [groupKey]: path }))
-    showToast?.(`Keeping ${path.split('/').pop()}`, { type: 'success' })
   }
 
-  const handleClearError = () => setError(null)
+  const handleResolve = async (group: DuplicateGroup) => {
+    const keeperPath = keepers[group.key]
+    const keeper = group.tracks.find((t) => t.path === keeperPath)
+    if (!keeper) return
+    const others = group.tracks.filter((t) => t.path !== keeperPath)
+    setBusy((prev) => ({ ...prev, [group.key]: true }))
+    try {
+      const res = await api.resolveDuplicates(
+        keeper.crate_rel,
+        others.map((t) => t.crate_rel)
+      )
+      if (res.failed.length > 0) {
+        toastError?.(`${res.failed.length} copy(ies) couldn't be moved: ${res.failed[0].error}`)
+      }
+      if (res.quarantined.length > 0) {
+        showToast?.(
+          `Moved ${res.quarantined.length} cop${res.quarantined.length === 1 ? 'y' : 'ies'} to duplicates/`,
+          {
+            type: 'success',
+            duration: 8000,
+            action: {
+              label: 'Undo',
+              onAction: () => {
+                api
+                  .undoDuplicates(res.run)
+                  .then(() => load(true))
+                  .catch((err) => toastError?.(`Undo failed: ${err}`))
+              },
+            },
+          }
+        )
+      }
+      // the group is resolved (or partly so): rescan the groups from the server
+      setKeepers((prev) => {
+        const next = { ...prev }
+        delete next[group.key]
+        return next
+      })
+      await load(true)
+    } catch (err) {
+      toastError?.(`Couldn't move duplicates: ${err}`)
+    } finally {
+      setBusy((prev) => ({ ...prev, [group.key]: false }))
+    }
+  }
+
+  const handleRetry = () => void load()
 
   if (loading) {
     return (
@@ -72,7 +122,7 @@ export function DuplicateFinderView({
       <div className="app" style={{ padding: 24, textAlign: 'center' }}>
         <div style={{ fontSize: 14, color: 'var(--text-dark)', marginBottom: 6 }}>Failed to load duplicates</div>
         <div style={{ fontSize: 11, color: 'var(--outline-soft)', marginBottom: 12 }}>{error}</div>
-        <button className="btn small secondary" onClick={handleClearError}>
+        <button className="btn small secondary" onClick={handleRetry}>
           retry
         </button>
       </div>
@@ -81,10 +131,6 @@ export function DuplicateFinderView({
 
   const groupList = groups ?? []
   const totalDupes = groupList.reduce((sum, g) => sum + g.tracks.length, 0)
-
-  const handleRemoveGroup = () => {
-    // no-op in review mode; kept as a placeholder for a future delete action
-  }
 
   return (
     <div className="app">
@@ -112,12 +158,9 @@ export function DuplicateFinderView({
 
         {groupList.map((group) => {
           const keeper = keepers[group.key]
-          const tracks = group.tracks.slice().sort((a, b) => {
-            // keeper first, then by path
-            if (a.path === keeper) return -1
-            if (b.path === keeper) return 1
-            return a.path.localeCompare(b.path)
-          })
+          // Stable order (by path): picking a keeper must not reorder the rows
+          // under the cursor.
+          const tracks = group.tracks.slice().sort((a, b) => a.path.localeCompare(b.path))
           return (
             <div
               key={group.key}
@@ -213,12 +256,11 @@ export function DuplicateFinderView({
                   </span>
                   <button
                     className="btn small secondary"
-                    onClick={handleRemoveGroup}
-                    disabled
-                    style={{ opacity: 0.5, pointerEvents: 'none' }}
-                    title="Removal not yet wired (review-only)"
+                    onClick={() => void handleResolve(group)}
+                    disabled={busy[group.key]}
+                    title="Move the other copies to duplicates/ and re-point playlists at the kept one (undoable)"
                   >
-                    remove unmarked
+                    {busy[group.key] ? 'moving…' : 'move others to duplicates/'}
                   </button>
                 </div>
               )}

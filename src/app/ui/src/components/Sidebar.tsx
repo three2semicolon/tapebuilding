@@ -9,8 +9,9 @@
 import { useState, useCallback, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { api, playlistFileName, type Playlist, type FolderNode, type PlaylistNode } from '@/services/api'
+import { api, playlistDisplayName, playlistFileName, type Playlist, type FolderNode, type PlaylistNode } from '@/services/api'
 import { SourceBadge } from './ui/SourceBadge'
+import { CoverImage } from './CoverImage'
 import { Icon } from './ui/Icon'
 import { MoreHorizontal, Plus, Library, Play, Clock, Copy, Settings, Folder, FolderOpen, ChevronRight, ChevronDown } from 'lucide-react'
 import { type ToastShowOptions } from '@/components/ui/Toast'
@@ -22,6 +23,11 @@ interface SidebarProps {
   toastError?: (message: string, duration?: number) => string
   confirm?: (title: string, message?: string, opts?: { confirmLabel?: string; cancelLabel?: string }) => Promise<boolean>
   prompt?: (title: string, message?: string, defaultValue?: string) => Promise<string | null>
+}
+
+/** File name of a folder-tree playlist node, as the API names playlists ("x.m3u8"). */
+function nodeFileName(node: PlaylistNode): string {
+  return playlistFileName(node.playlist || node.name)
 }
 
 const NAV_ITEMS: {
@@ -170,16 +176,16 @@ export function Sidebar({
     return items
   }
 
-  // Playlist meta keyed by display name (filename minus .m3u8).
+  // Playlist meta keyed by file name, as the API reports it ("x.m3u8"). Folder
+  // tree nodes carry the file in `playlist` and a display label in `name`
+  // (often extension-less), so look nodes up by file name, never by label.
   const byName = useMemo(
     () => new Map(playlists.map((p) => [p.name, p])),
     [playlists]
   )
 
   const playlistFor = useCallback(
-    (node: PlaylistNode): Playlist | undefined => {
-      return byName.get(node.name)
-    },
+    (node: PlaylistNode): Playlist | undefined => byName.get(nodeFileName(node)),
     [byName]
   )
 
@@ -189,7 +195,7 @@ export function Sidebar({
     const names = new Set<string>()
     const walk = (nodes: (FolderNode | PlaylistNode)[]) => {
       for (const n of nodes) {
-        if (n.type === 'playlist') names.add(n.name)
+        if (n.type === 'playlist') names.add(nodeFileName(n))
         else if (n.children) walk(n.children)
       }
     }
@@ -211,44 +217,53 @@ export function Sidebar({
     })
   }, [])
 
+  /** One playlist row: cover, name, source icon and "Playlist · N tracks". */
+  const renderPlaylistRow = (pl: Playlist, depth: number, label?: string) => {
+    const isSelected = isPlaylistActive(pl.name)
+    const title = label || playlistDisplayName(pl.name)
+    return (
+      <div
+        key={pl.name}
+        className={`playlist-row ${isSelected ? 'selected' : ''}`}
+        style={depth > 0 ? { paddingLeft: 24 + depth * 14 } : undefined}
+        onClick={() => {
+          setMenuPlaylist(null)
+          navigate(`/playlist/${encodeURIComponent(pl.name)}`)
+        }}
+      >
+        <CoverImage playlist={pl} size={32} />
+        <div className="playlist-row-content">
+          <div className="playlist-row-text">
+            <div className="playlist-row-name" title={title}>
+              {title}
+            </div>
+            <span className="playlist-row-count">
+              Playlist · {pl.count} track{pl.count !== 1 ? 's' : ''}
+            </span>
+          </div>
+          <SourceBadge source={pl.kind} size={12} />
+        </div>
+        <div className="playlist-row-actions">
+          <button
+            className="btn small ghost"
+            onClick={(e) => {
+              e.stopPropagation()
+              setMenuPlaylist(pl)
+              setMenuPos({ x: e.currentTarget.getBoundingClientRect().left, y: e.currentTarget.getBoundingClientRect().top })
+            }}
+          >
+            <Icon as={MoreHorizontal} size={14} />
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   const renderNode = (node: FolderNode | PlaylistNode, depth: number) => {
     if (node.type === 'playlist') {
       const pl = playlistFor(node)
       if (!pl) return null
-      const isSelected = isPlaylistActive(pl.name)
-      return (
-        <div
-          key={pl.name}
-          className={`playlist-row ${isSelected ? 'selected' : ''}`}
-          style={{ paddingLeft: 24 + depth * 14 }}
-          onClick={() => {
-            setMenuPlaylist(null)
-            navigate(`/playlist/${encodeURIComponent(pl.name)}`)
-          }}
-        >
-          <div className="playlist-row-content">
-            <SourceBadge source={pl.kind} size={12} />
-            <div className="playlist-row-name" title={pl.name}>
-              {pl.name}
-            </div>
-            <span className="playlist-row-count">
-              {pl.count} track{pl.count !== 1 ? 's' : ''}
-            </span>
-          </div>
-          <div className="playlist-row-actions">
-            <button
-              className="btn small ghost"
-              onClick={(e) => {
-                e.stopPropagation()
-                setMenuPlaylist(pl)
-                setMenuPos({ x: e.currentTarget.getBoundingClientRect().left, y: e.currentTarget.getBoundingClientRect().top })
-              }}
-            >
-              <Icon as={MoreHorizontal} size={14} />
-            </button>
-          </div>
-        </div>
-      )
+      return renderPlaylistRow(pl, depth, node.name)
     }
 
     const isCollapsed = collapsed.has(node.id)
@@ -311,41 +326,7 @@ export function Sidebar({
         </div>
         <div className="playlists-list">
           {/* Unfiled playlists (not in any folder) at top level. */}
-          {unfiled.map((pl) => {
-            const isSelected = isPlaylistActive(pl.name)
-            return (
-              <div
-                key={pl.name}
-                className={`playlist-row ${isSelected ? 'selected' : ''}`}
-                onClick={() => {
-                  setMenuPlaylist(null)
-                  navigate(`/playlist/${encodeURIComponent(pl.name)}`)
-                }}
-              >
-                <div className="playlist-row-content">
-                  <SourceBadge source={pl.kind} size={12} />
-                  <div className="playlist-row-name" title={pl.name}>
-                    {pl.name}
-                  </div>
-                  <span className="playlist-row-count">
-                    {pl.count} track{pl.count !== 1 ? 's' : ''}
-                  </span>
-                </div>
-                <div className="playlist-row-actions">
-                  <button
-                    className="btn small ghost"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setMenuPlaylist(pl)
-                      setMenuPos({ x: e.currentTarget.getBoundingClientRect().left, y: e.currentTarget.getBoundingClientRect().top })
-                    }}
-                  >
-                    <Icon as={MoreHorizontal} size={14} />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
+          {unfiled.map((pl) => renderPlaylistRow(pl, 0))}
 
           {/* Folder tree. */}
           {folders.map((folder) => renderNode(folder, 0))}

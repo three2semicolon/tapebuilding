@@ -31,7 +31,7 @@ import { Icon } from './ui/Icon'
 import { MoreVertical } from 'lucide-react'
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
-import { type MenuCallbacks, MenuItems } from './TrackMenu'
+import { type MenuCallbacks, MENU_COLLISION_PADDING, MenuItems } from './TrackMenu'
 
 const ContextMenu = ContextMenuPrimitive.Root
 const ContextMenuTrigger = ContextMenuPrimitive.Trigger
@@ -550,7 +550,7 @@ function SortableTrackRow({
                 <MoreVertical size={12} strokeWidth={2} />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="track-menu">
+            <DropdownMenuContent className="track-menu" collisionPadding={MENU_COLLISION_PADDING}>
               <MenuItems
                 P={DropdownMenuPrimitive}
                 selectedPaths={selectedPaths}

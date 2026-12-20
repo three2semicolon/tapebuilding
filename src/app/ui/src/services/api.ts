@@ -260,6 +260,20 @@ export const api = {
       groups: DuplicateGroup[]
     }>,
 
+  /** Keep one copy: quarantine `remove` to duplicates/ and re-point playlists/links at `keep`. */
+  resolveDuplicates: (keep: string, remove: string[]) =>
+    request('/api/library/duplicates/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ keep, remove }),
+    }) as Promise<DuplicateResolveResult>,
+
+  /** Put back the files from one resolveDuplicates run. */
+  undoDuplicates: (run: string) =>
+    request('/api/library/duplicates/undo', {
+      method: 'POST',
+      body: JSON.stringify({ run }),
+    }) as Promise<{ ok: boolean; run: string; reverted: number; blocked: number }>,
+
   // ------------------------------------------------- tracks / membership
 
   trackPlaylists: (path: string) =>
@@ -501,6 +515,16 @@ export interface DuplicateTrack {
   length: number
   track: number
   disc: number
+}
+
+export interface DuplicateResolveResult {
+  ok: boolean
+  run: string
+  keep: string
+  quarantined: { from: string; to: string }[]
+  failed: { path: string; error: string }[]
+  playlists_updated: number
+  links_updated: number
 }
 
 export interface DuplicateGroup {
