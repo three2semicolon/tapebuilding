@@ -20,7 +20,7 @@ import { TrackTable } from './TrackTable'
 import { CoverImage } from './CoverImage'
 import { SourceBadge } from './ui/SourceBadge'
 import { TrackMenu } from './TrackMenu'
-import { playRows, shuffleRows } from '@/store/playback'
+import { playRows, playRowsNext, queueRows, shuffleRows } from '@/store/playback'
 import { moveInDisplay, moveOpForDrop } from '@/utils/reorder'
 import { filterRows, isBlankQuery } from '@/utils/playlistFilter'
 import { Play, Shuffle } from 'lucide-react'
@@ -549,7 +549,20 @@ export function PlaylistDetailView({
 
   // Shared menu action handlers used by both the right-click context menu
   // (TrackMenu) and the per-row hover `...` button (DropdownMenu).
+  const handleQueue = (mode: 'next' | 'end') => {
+    const n = mode === 'next' ? playRowsNext(selectedEntryPaths) : queueRows(selectedEntryPaths)
+    if (n === 0) return
+    showToast?.(
+      mode === 'next'
+        ? `Playing ${n} track${n !== 1 ? 's' : ''} next`
+        : `Added ${n} track${n !== 1 ? 's' : ''} to the queue`,
+      { type: 'success' }
+    )
+  }
+
   const menuActions = {
+    onPlayNext: () => handleQueue('next'),
+    onAddToQueue: () => handleQueue('end'),
     onAddToPlaylist: handleAddToPlaylist,
     onRemoveFromPlaylist: handleRemove,
     onCopy: handleCopy,

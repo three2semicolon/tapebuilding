@@ -15,7 +15,7 @@ import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
 import { AddSongsPanel } from './AddSongsPanel'
 import { albumPath } from './AlbumView'
-import { playRows } from '@/store/playback'
+import { playRows, playRowsNext, queueRows } from '@/store/playback'
 import { SyncPreviewPanel } from './SyncPreviewPanel'
 import { Icon } from './ui/Icon'
 import { isViewMode, ViewToggle, type ViewMode } from './ui/ViewToggle'
@@ -396,7 +396,21 @@ export function LibraryView({
 
   // Shared menu action handlers used by both the right-click context menu
   // (TrackMenu) and the per-row hover `...` button (DropdownMenu).
+  const handleQueue = (mode: 'next' | 'end') => {
+    const rows = tracks.filter((t) => t.path && selectedPaths.has(t.path))
+    const n = mode === 'next' ? playRowsNext(rows) : queueRows(rows)
+    if (n === 0) return
+    showToast?.(
+      mode === 'next'
+        ? `Playing ${n} track${n !== 1 ? 's' : ''} next`
+        : `Added ${n} track${n !== 1 ? 's' : ''} to the queue`,
+      { type: 'success' }
+    )
+  }
+
   const menuActions = {
+    onPlayNext: () => handleQueue('next'),
+    onAddToQueue: () => handleQueue('end'),
     onAddToPlaylist: handleAddToPlaylist,
     onRemoveFromPlaylist: () => {},
     onCopy: handleCopy,

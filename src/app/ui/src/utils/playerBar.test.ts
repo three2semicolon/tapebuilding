@@ -5,6 +5,7 @@ import {
   PLAYER_BAR_MENU_GAP,
   getPlayerBarHeight,
   menuCollisionPadding,
+  setPlayerBarHidden,
 } from './playerBar'
 
 const root = () => document.documentElement
@@ -35,5 +36,15 @@ describe('player bar height', () => {
   it('keeps the other sides at 8', () => {
     const p = menuCollisionPadding()
     expect([p.top, p.right, p.left]).toEqual([8, 8, 8])
+  })
+})
+
+describe('setPlayerBarHidden', () => {
+  it('sets the variable to 0 and clears the override when shown again', () => {
+    setPlayerBarHidden(true)
+    expect(root().style.getPropertyValue(PLAYER_BAR_HEIGHT_VAR)).toBe('0px')
+    expect(getPlayerBarHeight()).toBe(0)
+    setPlayerBarHidden(false)
+    expect(root().style.getPropertyValue(PLAYER_BAR_HEIGHT_VAR)).toBe('')
   })
 })

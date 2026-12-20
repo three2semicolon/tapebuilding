@@ -57,6 +57,8 @@ const tracks = [
 ]
 
 const menuActions = {
+  onPlayNext: vi.fn(),
+  onAddToQueue: vi.fn(),
   onAddToPlaylist: vi.fn(),
   onRemoveFromPlaylist: vi.fn(),
   onCopy: vi.fn(),

@@ -61,7 +61,7 @@ describe('player', () => {
       currentIndex: null,
       shuffle: false,
       repeat: 'off',
-      playedOrder: [],
+      order: null,
     })
   })
 
@@ -240,5 +240,32 @@ describe('player', () => {
     expect(screen.getByTestId('where').textContent).toBe(albumPath('Various', 'The Album'))
     fireEvent.click(screen.getByRole('button', { name: 'Some Artist' }))
     expect(screen.getByTestId('where').textContent).toBe('/artist/Some%20Artist')
+  })
+
+  it('has a hide button only when given a handler, and it calls it', () => {
+    const onHide = vi.fn()
+    // jsdom has no media pipeline
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const { rerender } = render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <PlayerBar onOpenQueue={() => {}} onHide={onHide} />
+        </PlayerProvider>
+      </MemoryRouter>
+    )
+    act(() => usePlayerStore.getState().playQueue([t(1)], 0))
+    fireEvent.click(screen.getByRole('button', { name: 'hide player' }))
+    expect(onHide).toHaveBeenCalledTimes(1)
+    rerender(
+      <MemoryRouter>
+        <PlayerProvider>
+          <PlayerBar onOpenQueue={() => {}} />
+        </PlayerProvider>
+      </MemoryRouter>
+    )
+    expect(screen.queryByRole('button', { name: 'hide player' })).toBeNull()
+    vi.restoreAllMocks()
   })
 })

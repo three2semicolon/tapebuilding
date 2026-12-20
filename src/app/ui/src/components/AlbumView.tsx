@@ -18,7 +18,7 @@ import { TagEditorDialog } from './TagEditorDialog'
 import { MultiSelectBar } from './MultiSelectBar'
 import { Icon } from './ui/Icon'
 import { usePlayerStore } from '@/store/usePlayerStore'
-import { playRows, shuffleRows } from '@/store/playback'
+import { playRows, playRowsNext, queueRows, shuffleRows } from '@/store/playback'
 import { useSelectedPaths, useSelectionStore } from '@/store/useSelectionStore'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
@@ -195,7 +195,21 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
   const pasteUnavailable = () =>
     toastError?.('Paste is only available inside a playlist view. Open a playlist and paste there.')
 
+  const handleQueue = (mode: 'next' | 'end') => {
+    const rows = selectedRows()
+    const n = mode === 'next' ? playRowsNext(rows) : queueRows(rows)
+    if (n === 0) return
+    showToast?.(
+      mode === 'next'
+        ? `Playing ${n} track${n !== 1 ? 's' : ''} next`
+        : `Added ${n} track${n !== 1 ? 's' : ''} to the queue`,
+      { type: 'success' }
+    )
+  }
+
   const menuActions = {
+    onPlayNext: () => handleQueue('next'),
+    onAddToQueue: () => handleQueue('end'),
     onAddToPlaylist: handleAddToPlaylist,
     onRemoveFromPlaylist: () => {},
     onCopy: handleCopy,

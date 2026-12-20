@@ -16,6 +16,7 @@
 
 import { AlbumsBrowser, ArtistsBrowser } from './LibraryBrowse'
 import { useState } from 'react'
+import { ChevronUp } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Routes,
@@ -39,6 +40,9 @@ import { useConfirm, usePrompt } from '@/components/ui/Dialogs'
 import { PlayerProvider } from './PlayerProvider'
 import { PlayerBar } from './PlayerBar'
 import { QueueDrawer } from './QueueDrawer'
+import { Icon } from './ui/Icon'
+import { usePlayerBarHidden } from '@/utils/usePlayerBarHidden'
+import { usePlayerStore } from '@/store/usePlayerStore'
 
 interface AppShellProps {
   className?: string
@@ -61,6 +65,8 @@ export function AppShell({ className }: AppShellProps) {
 
   // --- queue drawer ---
   const [queueDrawerOpen, setQueueDrawerOpen] = useState(false)
+  const [barHidden, setBarHidden] = usePlayerBarHidden()
+  const hasTrack = usePlayerStore((s) => s.track != null)
 
   const handleCreatePlaylist = async (name: string) => {
     try {
@@ -184,7 +190,19 @@ export function AppShell({ className }: AppShellProps) {
           />
 
           {/* Persistent bottom player bar (height: --player-bar-h) */}
-          <PlayerBar onOpenQueue={() => setQueueDrawerOpen(true)} />
+          {!barHidden && (
+            <PlayerBar onOpenQueue={() => setQueueDrawerOpen(true)} onHide={() => setBarHidden(true)} />
+          )}
+          {barHidden && hasTrack && (
+            <button
+              className="btn small player-show-tab"
+              onClick={() => setBarHidden(false)}
+              title="show player (Alt+P)"
+            >
+              <Icon as={ChevronUp} size={14} />
+              player
+            </button>
+          )}
           {queueDrawerOpen && (
             <QueueDrawer open={queueDrawerOpen} onOpenChange={setQueueDrawerOpen} />
           )}

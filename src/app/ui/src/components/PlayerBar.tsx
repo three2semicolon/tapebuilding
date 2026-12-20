@@ -13,7 +13,7 @@ import { usePlayerStore } from '@/store/usePlayerStore'
 import { usePlayerContext } from './PlayerProvider'
 import { Icon } from './ui/Icon'
 import { albumPath } from './AlbumView'
-import { SkipBack, Pause, Play, SkipForward, Volume2, List, Shuffle, Repeat, Repeat1 } from 'lucide-react'
+import { SkipBack, Pause, Play, SkipForward, Volume2, List, Shuffle, Repeat, Repeat1, ChevronDown } from 'lucide-react'
 
 function formatTime(seconds: number): string {
   const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0
@@ -22,9 +22,11 @@ function formatTime(seconds: number): string {
 
 interface PlayerBarProps {
   onOpenQueue: () => void
+  /** Hide the bar (playback continues). The button is left out when not given. */
+  onHide?: () => void
 }
 
-export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
+export function PlayerBar({ onOpenQueue, onHide }: PlayerBarProps) {
   const { track, isPlaying, volume, queue, togglePlay, next, previous, setVolume,
     shuffle, repeat, toggleShuffle, cycleRepeat } =
     usePlayerStore(
@@ -205,6 +207,11 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
           <span className="player-bar-queue-count">{queue.length}</span>
         )}
       </button>
+      {onHide && (
+        <button className="btn icon" onClick={onHide} title="hide player (Alt+P)" aria-label="hide player">
+          <Icon as={ChevronDown} size={18} />
+        </button>
+      )}
     </div>
   )
 }

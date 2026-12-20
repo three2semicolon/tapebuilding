@@ -17,6 +17,18 @@ export const DEFAULT_PLAYER_BAR_HEIGHT = 72
 /** Space kept between a floating menu and the bar. */
 export const PLAYER_BAR_MENU_GAP = 12
 
+/**
+ * Hide the bar's space (`--player-bar-h` becomes 0) or give it back. Showing
+ * removes the inline override, so the stylesheet's value (72px, 64px on narrow
+ * screens) applies again.
+ */
+export function setPlayerBarHidden(hidden: boolean): void {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  if (hidden) root.style.setProperty(PLAYER_BAR_HEIGHT_VAR, '0px')
+  else root.style.removeProperty(PLAYER_BAR_HEIGHT_VAR)
+}
+
 export function getPlayerBarHeight(): number {
   if (typeof document === 'undefined') return DEFAULT_PLAYER_BAR_HEIGHT
   const raw = getComputedStyle(document.documentElement).getPropertyValue(PLAYER_BAR_HEIGHT_VAR)

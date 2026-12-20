@@ -30,10 +30,27 @@ export function toPlayerTrack(row: PlayableRow): PlayerTrack | null {
   }
 }
 
+function playableTracks(rows: readonly PlayableRow[]): PlayerTrack[] {
+  return rows.map(toPlayerTrack).filter((t): t is PlayerTrack => t !== null)
+}
+
+/** Insert `rows` right after the current track (in the given order). Returns how many were playable. */
+export function playRowsNext(rows: readonly PlayableRow[]): number {
+  const tracks = playableTracks(rows)
+  usePlayerStore.getState().playNext(tracks)
+  return tracks.length
+}
+
+/** Add `rows` to the end of the queue. Returns how many were playable. */
+export function queueRows(rows: readonly PlayableRow[]): number {
+  const tracks = playableTracks(rows)
+  usePlayerStore.getState().addManyToQueue(tracks)
+  return tracks.length
+}
+
 /** Replace the queue with `rows` and start playing at a random track, shuffle on. */
 export function shuffleRows(rows: readonly PlayableRow[]): void {
-  const tracks = rows.map(toPlayerTrack).filter((t): t is PlayerTrack => t !== null)
-  usePlayerStore.getState().playShuffled(tracks)
+  usePlayerStore.getState().playShuffled(playableTracks(rows))
 }
 
 /** Replace the queue with `rows` and start playing at `start`. */

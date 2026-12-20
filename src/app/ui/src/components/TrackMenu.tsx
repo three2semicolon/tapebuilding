@@ -20,14 +20,18 @@ import {
   Copy,
   ExternalLink,
   Folder,
+  ListPlus,
   Music,
   Search,
+  SkipForward,
   Trash2,
 } from 'lucide-react'
 
 const ContextMenuContent = ContextMenuPrimitive.Content
 
 export interface MenuCallbacks {
+  onPlayNext: (paths: string[]) => void
+  onAddToQueue: (paths: string[]) => void
   onAddToPlaylist: (paths: string[], playlistName: string) => void
   onRemoveFromPlaylist: (paths: string[]) => void
   onCopy: (paths: string[]) => void
@@ -92,6 +96,8 @@ export function MenuItems({ P, ...props }: MenuItemsProps) {
     isDetached = false,
     playlists = [],
     trackMembership = {},
+    onPlayNext,
+    onAddToQueue,
     onAddToPlaylist,
     onRemoveFromPlaylist,
     onCopy,
@@ -125,6 +131,18 @@ export function MenuItems({ P, ...props }: MenuItemsProps) {
 
   return (
     <>
+      {/* -------- queue -------- */}
+      <Item className="track-menu-item" onClick={() => onPlayNext(selectedPaths)}>
+        <SkipForward className="track-menu-icon" size={14} strokeWidth={2} />
+        Play next
+      </Item>
+      <Item className="track-menu-item" onClick={() => onAddToQueue(selectedPaths)}>
+        <ListPlus className="track-menu-icon" size={14} strokeWidth={2} />
+        Add to queue
+      </Item>
+
+      <Separator />
+
       {/* -------- add to playlist -------- */}
       <Sub>
         <SubTrigger className="track-menu-item">
@@ -321,6 +339,8 @@ export function TrackMenu({
   isDetached = false,
   playlists = [],
   trackMembership = {},
+  onPlayNext,
+  onAddToQueue,
   onAddToPlaylist,
   onRemoveFromPlaylist,
   onCopy,
@@ -358,6 +378,8 @@ export function TrackMenu({
         isDetached={isDetached}
         playlists={playlists}
         trackMembership={trackMembership}
+        onPlayNext={onPlayNext}
+        onAddToQueue={onAddToQueue}
         onAddToPlaylist={onAddToPlaylist}
         onRemoveFromPlaylist={onRemoveFromPlaylist}
         onCopy={onCopy}
