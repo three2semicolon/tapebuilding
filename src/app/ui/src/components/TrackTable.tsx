@@ -40,7 +40,7 @@ const DropdownMenuRoot = DropdownMenuPrimitive.Root
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
 const DropdownMenuContent = DropdownMenuPrimitive.Content
 
-type TrackRow = LibraryRow | PlaylistEntry
+export type TrackRow = LibraryRow | PlaylistEntry
 
 interface TrackTableProps {
   tracks: TrackRow[]
@@ -68,6 +68,10 @@ interface TrackTableProps {
   hide?: HiddenColumn[]
   /** `index` = 1..n row position (default); `track` = disc/track tag numbers. */
   numbering?: 'index' | 'track'
+  /** Clicking an artist name. Without it the click falls back to `onRowClick`. */
+  onArtistClick?: (artist: string, track: TrackRow) => void
+  /** Clicking an album name (makes the album cell a link). */
+  onAlbumClick?: (track: TrackRow) => void
 }
 
 export type HiddenColumn = 'handle' | 'cover' | 'album' | 'added'
@@ -129,6 +133,8 @@ export function TrackTable({
   disabled = false,
   hide,
   numbering = 'index',
+  onArtistClick,
+  onAlbumClick,
 }: TrackTableProps) {
   const hidden = new Set<HiddenColumn>(hide ?? [])
   const columns = buildColumns(hidden)
@@ -176,17 +182,20 @@ export function TrackTable({
 
   const handleRowClick = useCallback(
     (e: React.MouseEvent, index: number, track: TrackRow) => {
-      if ((e.target as HTMLElement).closest('a')) return
+      if ((e.target as HTMLElement).closest('a, button, .drag-handle')) return
 
-      if (e.shiftKey && anchorIndexRef.current != null) {
-        // Range selection from anchor to current
-        const start = Math.min(anchorIndexRef.current, index)
-        const end = Math.max(anchorIndexRef.current, index)
-        const next = new Set(selectedSet)
+      if (e.shiftKey) {
+        // Range from the anchor (last clicked row) to this one. Ctrl/cmd+shift
+        // adds the range to the existing selection instead of replacing it.
+        const anchor = anchorIndexRef.current ?? index
+        const start = Math.min(anchor, index)
+        const end = Math.max(anchor, index)
+        const next = new Set<string>(e.ctrlKey || e.metaKey ? selectedSet : [])
         for (let i = start; i <= end; i++) {
-          const p = tracks[i].path
+          const p = tracks[i]?.path
           if (p) next.add(p)
         }
+        if (anchorIndexRef.current == null) anchorIndexRef.current = index
         handleSelectionChange([...next])
       } else if (e.ctrlKey || e.metaKey) {
         // Toggle individual track
@@ -197,13 +206,11 @@ export function TrackTable({
         handleSelectionChange([...next])
         anchorIndexRef.current = index
       } else {
-        // Select only this track
-        const p = track.path || ''
-        const next = p ? [p] : []
-        handleSelectionChange(next)
+        // Plain click plays the track (selection needs shift / ctrl-click).
+        if (selectedSet.size > 0) handleSelectionChange([])
         anchorIndexRef.current = index
+        onRowClick?.(track)
       }
-      onRowClick?.(track)
     },
     [tracks, selectedSet, handleSelectionChange, onRowClick]
   )
@@ -324,6 +331,8 @@ export function TrackTable({
                   hidden={hidden}
                   numbering={numbering}
                   multiDisc={multiDisc}
+                  onArtistClick={onArtistClick}
+                  onAlbumClick={onAlbumClick}
                 />
               )
             })}
@@ -358,6 +367,8 @@ interface SortableTrackRowProps {
   hidden: ReadonlySet<HiddenColumn>
   numbering: 'index' | 'track'
   multiDisc: boolean
+  onArtistClick?: (artist: string, track: TrackRow) => void
+  onAlbumClick?: (track: TrackRow) => void
 }
 
 function SortableTrackRow({
@@ -378,6 +389,8 @@ function SortableTrackRow({
   hidden,
   numbering,
   multiDisc,
+  onArtistClick,
+  onAlbumClick,
 }: SortableTrackRowProps) {
   const { attributes, listeners, setNodeRef, transform } = useSortable({
     id: rowKey(track),
@@ -414,7 +427,8 @@ function SortableTrackRow({
     padding: '0 8px',
     boxSizing: 'border-box',
     borderBottom: '1px solid var(--container-light)',
-    background: 'transparent',
+    // background comes from .track-row / :hover / .selected / .playing in CSS;
+    // an inline value here would override all of them.
   }
 
   const handleRowClick = (e: React.MouseEvent) => {
@@ -441,7 +455,14 @@ function SortableTrackRow({
   const handleArtistClick = (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    onRowClick?.(track)
+    if (onArtistClick) onArtistClick(artist, track)
+    else onRowClick?.(track)
+  }
+
+  const handleAlbumClick = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    onAlbumClick?.(track)
   }
 
   return (
@@ -494,7 +515,15 @@ function SortableTrackRow({
           ) : null}
         </div>
       </div>
-      {!hidden.has('album') && <div className="cell track-album">{album}</div>}
+      {!hidden.has('album') && <div className="cell track-album">
+        {album && onAlbumClick ? (
+          <a href="#" onClick={handleAlbumClick} className="track-album-link">
+            {album}
+          </a>
+        ) : (
+          album
+        )}
+      </div>}
       {!hidden.has('added') && <div className="cell track-added">–</div>}
       <div className="cell track-playlists membership">
         {memberships.length > 0 ? memberships.join(', ') : '–'}

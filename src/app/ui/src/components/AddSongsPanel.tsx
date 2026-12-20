@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { api, type Playlist } from '@/services/api'
+import { api, playlistFileName, type Playlist } from '@/services/api'
 import { ListMusic as PlaylistIcon, Plus, Check } from 'lucide-react'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
@@ -90,7 +90,7 @@ export function AddSongsPanel({
       // Create and add to a new playlist.
       if (newName) {
         await api.createPlaylist(newName)
-        await api.applyOps(newName, [{ op: 'add', paths }])
+        await api.applyOps(playlistFileName(newName), [{ op: 'add', paths }])
       }
 
       showToast?.(`Added ${paths.length} track(s)`, { type: 'success' })

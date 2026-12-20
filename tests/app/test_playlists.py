@@ -898,3 +898,22 @@ def test_links_api(client, monkeypatch, tmp_path):
     })
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
+
+
+def test_create_playlist_without_extension_is_listed(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    resp = client("POST", "/api/playlists", json={"path": "bare name", "entries": []})
+    assert resp.status_code == 200
+
+    # a bare name gets .m3u8 so the playlist is actually listed
+    assert (tmp_path / "bare name.m3u8").is_file()
+    assert not (tmp_path / "bare name").exists()
+    listed = client("GET", "/api/playlists").json()["playlists"]
+    assert [p["name"] for p in listed] == ["bare name.m3u8"]
+
+
+def test_create_playlist_refuses_to_overwrite(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    client("POST", "/api/playlists", json={"path": "dup.m3u8", "entries": []})
+    resp = client("POST", "/api/playlists", json={"path": "dup", "entries": []})
+    assert resp.status_code == 409

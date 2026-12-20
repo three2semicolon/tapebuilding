@@ -10,7 +10,7 @@
  * "/" into "%2F" and breaks the backend's segment split.
  */
 
-import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { api } from '@/services/api'
@@ -34,7 +34,10 @@ function crateRelToUrl(crateRel: string): string {
 }
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  // Held in state (not just a ref) so context consumers re-render once the
+  // element mounts and can attach their own listeners (progress bar).
+  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null)
+  const loadedSrcRef = useRef<string | null>(null)
   const playLoggedRef = useRef(false)
   const {
     track,
@@ -43,7 +46,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     next,
     previous,
     setPlaying,
-    setTrack,
+    setDuration,
     togglePlay,
   } = usePlayerStore(
     useShallow((s) => ({
@@ -53,7 +56,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       next: s.next,
       previous: s.previous,
       setPlaying: s.setPlaying,
-      setTrack: s.setTrack,
+      setDuration: s.setDuration,
       togglePlay: s.togglePlay,
     }))
   )
@@ -61,43 +64,58 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const src = track && track.path ? `/files/${crateRelToUrl(track.path)}` : null
 
   // --- sync store -> audio element ---
-  useEffect(() => {
-    playLoggedRef.current = false
-    const el = audioRef.current
-    if (!el) return
+  // Three separate effects so that changing volume or pausing never reloads
+  // the source (assigning `el.src` restarts the track from 0).
 
+  // 1. source: only touch `el.src` when the URL actually changed
+  useEffect(() => {
+    const el = audioEl
+    if (!el || loadedSrcRef.current === src) return
+    loadedSrcRef.current = src
+    playLoggedRef.current = false
     if (src) {
       el.src = src
-      if (isPlaying) {
-        el.play().catch(() => { /* autoplay blocked, user will press play */ })
-      } else {
-        el.pause()
-      }
     } else {
       el.pause()
-      el.src = ''
+      el.removeAttribute('src')
+      el.load()
     }
-    el.volume = volume
-  }, [src, isPlaying, volume])
+  }, [audioEl, src])
+
+  // 2. play / pause
+  useEffect(() => {
+    const el = audioEl
+    if (!el || !src) return
+    if (isPlaying) {
+      el.play().catch((err: unknown) => {
+        // Autoplay blocked: reflect the real state so the button shows "play".
+        if (err instanceof DOMException && err.name === 'NotAllowedError') setPlaying(false)
+      })
+    } else {
+      el.pause()
+    }
+  }, [audioEl, src, isPlaying, setPlaying])
+
+  // 3. volume
+  useEffect(() => {
+    if (audioEl) audioEl.volume = volume
+  }, [audioEl, volume])
 
   // --- audio element -> store ---
   const handleLoadedMetadata = useCallback(() => {
-    const el = audioRef.current
-    if (el && track) {
-      setTrack({ ...track, duration: el.duration })
-    }
-  }, [track, setTrack])
+    if (audioEl) setDuration(audioEl.duration)
+  }, [audioEl, setDuration])
 
   const handleEnded = useCallback(() => {
     if (track && !playLoggedRef.current) {
       playLoggedRef.current = true
-      const el = audioRef.current
+      const el = audioEl
       const played = el ? Math.min(el.currentTime, track.duration) : track.duration
       const completed = played >= 30 || (track.duration > 0 && played >= track.duration * 0.5)
       void api.logPlay(track.crateRel ?? track.path ?? '', played, completed)
     }
     next()
-  }, [track, next])
+  }, [track, next, audioEl])
 
   const handleError = useCallback(() => {
     // Skip on error: advance to the next track
@@ -111,16 +129,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const handlePause = useCallback(() => {
     if (track && !playLoggedRef.current) {
       playLoggedRef.current = true
-      const el = audioRef.current
+      const el = audioEl
       const played = el ? el.currentTime : 0
       const completed = played >= 30 || (track.duration > 0 && played >= track.duration * 0.5)
       void api.logPlay(track.crateRel ?? track.path ?? '', played, completed)
     }
     setPlaying(false)
-  }, [track, setPlaying])
+  }, [track, setPlaying, audioEl])
 
   useEffect(() => {
-    const el = audioRef.current
+    const el = audioEl
     if (!el) return
     el.addEventListener('loadedmetadata', handleLoadedMetadata)
     el.addEventListener('ended', handleEnded)
@@ -134,11 +152,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       el.removeEventListener('play', handlePlay)
       el.removeEventListener('pause', handlePause)
     }
-  }, [handleLoadedMetadata, handleEnded, handleError, handlePlay, handlePause])
+  }, [audioEl, handleLoadedMetadata, handleEnded, handleError, handlePlay, handlePause])
 
-  const setAudio = useCallback((el: HTMLAudioElement | null) => {
-    audioRef.current = el
-  }, [])
+  const ctxValue = useMemo(() => ({ audio: audioEl, setAudio: setAudioEl }), [audioEl])
 
   // --- Media Session API (media keys, lock screen, etc.) ---
   useEffect(() => {
@@ -170,10 +186,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [track, previous, next])
 
   return (
-    <PlayerContext.Provider value={{ audio: audioRef.current, setAudio }}>
+    <PlayerContext.Provider value={ctxValue}>
       {children}
       <audio
-        ref={audioRef}
+        ref={setAudioEl}
         preload="metadata"
         style={{ display: 'none' }}
       />

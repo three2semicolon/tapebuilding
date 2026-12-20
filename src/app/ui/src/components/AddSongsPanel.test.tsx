@@ -132,7 +132,7 @@ describe('AddSongsPanel', () => {
     await user.click(screen.getByText('Add to playlist(s)'))
 
     expect(api.createPlaylist).toHaveBeenCalledWith('My New Playlist')
-    expect(api.applyOps).toHaveBeenCalledWith('My New Playlist', [
+    expect(api.applyOps).toHaveBeenCalledWith('My New Playlist.m3u8', [
       { op: 'add', paths: ['/a.mp3'] },
     ])
   })

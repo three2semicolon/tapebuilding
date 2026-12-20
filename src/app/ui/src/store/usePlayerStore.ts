@@ -26,6 +26,10 @@ interface PlayerState {
 
   // --- playback control ---
   setTrack: (track: PlayerTrack, index?: number) => void
+  /** Replace the queue and start playing `queue[startIndex]`. */
+  playQueue: (queue: PlayerTrack[], startIndex: number) => void
+  /** Update the current track's duration (from the audio element) without touching the queue. */
+  setDuration: (seconds: number) => void
   play: () => void
   pause: () => void
   togglePlay: () => void
@@ -52,6 +56,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
       queue: index !== undefined ? get().queue : [...get().queue, track],
       currentIndex: index !== undefined ? index : get().queue.length - 1,
     })
+  },
+
+  playQueue: (queue, startIndex) => {
+    if (queue.length === 0) return
+    const i = Math.min(Math.max(startIndex, 0), queue.length - 1)
+    set({ queue, currentIndex: i, track: queue[i], isPlaying: true })
+  },
+
+  setDuration: (seconds) => {
+    const { track, queue, currentIndex } = get()
+    if (!track || !Number.isFinite(seconds) || seconds <= 0) return
+    if (Math.abs(track.duration - seconds) < 0.5) return
+    const updated = { ...track, duration: seconds }
+    const nextQueue =
+      currentIndex != null && queue[currentIndex]
+        ? queue.map((q, i) => (i === currentIndex ? updated : q))
+        : queue
+    set({ track: updated, queue: nextQueue })
   },
 
   play: () => set({ isPlaying: true }),

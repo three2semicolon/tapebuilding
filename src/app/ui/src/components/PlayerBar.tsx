@@ -6,12 +6,17 @@
  * 72px of padding-bottom on the main pane so content isn't hidden behind it.
  */
 
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { usePlayerContext } from './PlayerProvider'
 import { Icon } from './ui/Icon'
 import { SkipBack, Pause, Play, SkipForward, Volume2, List } from 'lucide-react'
+
+function formatTime(seconds: number): string {
+  const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0
+  return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`
+}
 
 interface PlayerBarProps {
   onOpenQueue: () => void
@@ -35,19 +40,33 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
 
   const progressRef = useRef<HTMLDivElement>(null)
 
-  const duration = track?.duration ?? 0
-  const currentTime = audio?.currentTime ?? 0
-  const pct = duration > 0 ? (currentTime / duration) * 100 : 0
+  // Playback position lives on the <audio> element, not in the store, so
+  // mirror it into state from its events to make the bar re-render.
+  const [currentTime, setCurrentTime] = useState(0)
+  const [mediaDuration, setMediaDuration] = useState(0)
+  useEffect(() => {
+    if (!audio) return
+    const sync = () => {
+      setCurrentTime(audio.currentTime || 0)
+      setMediaDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
+    }
+    sync()
+    const events = ['timeupdate', 'seeked', 'loadedmetadata', 'durationchange', 'emptied'] as const
+    events.forEach((ev) => audio.addEventListener(ev, sync))
+    return () => events.forEach((ev) => audio.removeEventListener(ev, sync))
+  }, [audio])
+
+  const duration = mediaDuration > 0 ? mediaDuration : (track?.duration ?? 0)
+  const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
 
   const handleProgressClick = useCallback(
     (e: React.MouseEvent) => {
       const el = audio
       const rect = progressRef.current?.getBoundingClientRect()
-      if (!el || !rect) return
-      const clickX = e.clientX - rect.left
-      const width = rect.width
-      const newTime = (clickX / width) * duration
-      el.currentTime = newTime
+      if (!el || !rect || rect.width <= 0 || duration <= 0) return
+      const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+      el.currentTime = ratio * duration
+      setCurrentTime(el.currentTime)
     },
     [audio, duration]
   )
@@ -105,8 +124,7 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
           <div className="player-bar-progress-fill" style={{ width: `${pct}%` }} />
         </div>
         <div className="player-bar-time">
-          {Math.floor(currentTime / 60)}:{Math.floor(currentTime % 60).toString().padStart(2, '0')} /
-          {Math.floor(duration / 60)}:{Math.floor(duration % 60).toString().padStart(2, '0')}
+          {formatTime(currentTime)} / {formatTime(duration)}
         </div>
       </div>
 
@@ -116,7 +134,7 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
           type="range"
           min="0"
           max="1"
-          step="0.1"
+          step="0.05"
           value={volume}
           onChange={handleVolumeChange}
           className="player-bar-volume-slider"

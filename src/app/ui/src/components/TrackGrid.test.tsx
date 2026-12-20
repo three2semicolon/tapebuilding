@@ -154,14 +154,29 @@ describe('TrackGrid', () => {
     expect(screen.getByText('–')).toBeInTheDocument()
   })
 
-  it('calls onSelectionChange when a card is clicked', () => {
+  it('plain click plays the track and does not select it', () => {
     const onSelectionChange = vi.fn()
-    renderGrid({ onSelectionChange })
+    const onRowClick = vi.fn()
+    renderGrid({ onSelectionChange, onRowClick })
 
     const firstCard = screen.getByText('Track One').closest('.track-card')
     fireEvent.click(firstCard!)
 
+    expect(onRowClick).toHaveBeenCalledTimes(1)
+    expect(onRowClick.mock.calls[0][0].path).toBe('/crate/singles/track1.mp3')
+    expect(onSelectionChange).not.toHaveBeenCalled()
+  })
+
+  it('shift-click selects the clicked card without playing', () => {
+    const onSelectionChange = vi.fn()
+    const onRowClick = vi.fn()
+    renderGrid({ onSelectionChange, onRowClick })
+
+    const firstCard = screen.getByText('Track One').closest('.track-card')
+    fireEvent.click(firstCard!, { shiftKey: true })
+
     expect(onSelectionChange).toHaveBeenCalledWith(['/crate/singles/track1.mp3'])
+    expect(onRowClick).not.toHaveBeenCalled()
   })
 
   it('toggles selection via checkbox', () => {

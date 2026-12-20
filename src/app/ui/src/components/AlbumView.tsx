@@ -11,13 +11,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play } from 'lucide-react'
-import { api, type LibraryRow } from '@/services/api'
+import { api, playlistFileName, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
 import { MultiSelectBar } from './MultiSelectBar'
 import { Icon } from './ui/Icon'
 import { usePlayerStore } from '@/store/usePlayerStore'
+import { playRows } from '@/store/playback'
 import { useSelectedPaths, useSelectionStore } from '@/store/useSelectionStore'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
@@ -136,22 +137,8 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
   // --- playback (uses the global player bar) -------------------------------
   const playFrom = useCallback(
     (startIndex: number) => {
-      const store = usePlayerStore.getState()
-      const queue = tracks
-        .filter((t) => t.crate_rel || t.path)
-        .map((t) => ({
-          path: t.crate_rel ?? t.path,
-          crateRel: t.crate_rel ?? null,
-          title: t.title,
-          artist: t.artist,
-          album: t.album,
-          duration: t.length,
-        }))
-      if (queue.length === 0) return
-      store.clearQueue()
-      queue.forEach((q) => store.addToQueue(q))
-      const i = Math.min(Math.max(startIndex, 0), queue.length - 1)
-      store.setTrack(queue[i], i)
+      const row = tracks[Math.min(Math.max(startIndex, 0), tracks.length - 1)]
+      if (row) playRows(tracks, row)
     },
     [tracks]
   )
@@ -172,8 +159,10 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
         if (!newName) return
         try {
           await api.createPlaylist(newName)
+          // the menu action is "add these tracks to a NEW playlist"
+          await api.applyOps(playlistFileName(newName), [{ op: 'add', paths }])
           queryClient.invalidateQueries({ queryKey: ['playlists'] })
-          showToast?.(`Playlist "${newName}" created`, { type: 'success' })
+          showToast?.(`Playlist "${newName}" created with ${paths.length} track(s)`, { type: 'success' })
         } catch (err) {
           toastError?.(`Failed to create playlist: ${err}`)
         }
@@ -342,10 +331,7 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
           <TrackTable
             tracks={tracks}
             selected={Array.from(selectedPaths)}
-            onRowClick={(track) => {
-              const i = tracks.findIndex((t) => t.path === track.path)
-              if (i >= 0) playFrom(i)
-            }}
+            onRowClick={(track) => playRows(tracks, track as LibraryRow)}
             onSelectionChange={(paths) => {
               setSelection(paths)
               setPlaylistContext(null)
@@ -366,6 +352,9 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
             disabled
             hide={['handle', 'cover', 'album', 'added']}
             numbering="track"
+            onArtistClick={(artist) => {
+              if (artist.trim()) navigate(`/artist/${encodeURIComponent(artist.trim())}`)
+            }}
           />
         </div>
       </div>

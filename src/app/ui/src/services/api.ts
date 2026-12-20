@@ -27,6 +27,17 @@ async function request(
   return res.json()
 }
 
+/** Playlists are files; the API names them with an .m3u8 extension. */
+export function playlistFileName(name: string): string {
+  const n = name.trim()
+  return /\.m3u8?$/i.test(n) ? n : `${n}.m3u8`
+}
+
+/** Display name for a playlist file name (extension stripped). */
+export function playlistDisplayName(fileName: string): string {
+  return fileName.replace(/\.m3u8?$/i, '')
+}
+
 export const api = {
   // ------------------------------------------------- playlists
 
@@ -42,7 +53,7 @@ export const api = {
   createPlaylist: (name: string, entries: PlaylistEntry[] = []) =>
     request('/api/playlists', {
       method: 'POST',
-      body: JSON.stringify({ path: name, entries }),
+      body: JSON.stringify({ path: playlistFileName(name), entries }),
     }) as Promise<{ ok: true }>,
 
   renamePlaylist: (name: string, newName: string) =>

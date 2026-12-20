@@ -15,14 +15,14 @@
  */
 
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Routes,
   Route,
   Navigate,
   useNavigate,
 } from 'react-router-dom'
-import { api, type Playlist } from '@/services/api'
+import { api, playlistFileName, type Playlist } from '@/services/api'
 import { Sidebar } from './Sidebar'
 import { LibraryView } from './LibraryView'
 import { PlaylistsView } from './PlaylistsView'
@@ -45,6 +45,7 @@ interface AppShellProps {
 
 export function AppShell({ className }: AppShellProps) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
 
   const { data } = useQuery({
     queryKey: ['playlists'],
@@ -63,7 +64,10 @@ export function AppShell({ className }: AppShellProps) {
   const handleCreatePlaylist = async (name: string) => {
     try {
       await api.createPlaylist(name)
-      navigate(`/playlist/${encodeURIComponent(name)}`)
+      // the sidebar + playlists page read this query; without it the new
+      // playlist doesn't show up until some other refetch
+      await queryClient.invalidateQueries({ queryKey: ['playlists'] })
+      navigate(`/playlist/${encodeURIComponent(playlistFileName(name))}`)
     } catch (err) {
       error?.(`Failed to create playlist: ${err}`)
     }

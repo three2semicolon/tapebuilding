@@ -705,39 +705,6 @@ td.numeric, th.numeric { text-align: center; }
 }
 
 /* ---------- audio player ---------- */
-.audio-player {
-  background: var(--container-dark);
-  border: 3px solid var(--outline);
-  border-radius: 6px;
-  padding: 10px 12px;
-  margin: 0 0 14px;
-  box-shadow: 4px 4px 0 var(--accent-dark);
-  color: var(--text-light);
-}
-.audio-player-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.audio-player-info {
-  flex: 1;
-  min-width: 0;
-}
-.audio-player-title {
-  font-weight: 600;
-  color: var(--outline);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.audio-player-artist {
-  font-size: 12px;
-  color: var(--outline-soft);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* ---------- persistent bottom player bar ---------- */
 .player-bar {
   position: fixed;
@@ -802,7 +769,7 @@ td.numeric, th.numeric { text-align: center; }
   background: var(--outline);
   border-radius: 3px;
   width: 0%;
-  transition: width 0.1s linear;
+  transition: width 0.25s linear;
 }
 .player-bar-time {
   font-size: 11px;
@@ -918,6 +885,7 @@ td.numeric, th.numeric { text-align: center; }
   white-space: nowrap;
 }
 .track-row {
+  user-select: none; /* shift-click selects rows, not text */
   padding: 0;
   border-bottom: 1px solid var(--container-light);
   background: transparent;
@@ -1002,6 +970,17 @@ td.numeric, th.numeric { text-align: center; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.track-album-link {
+  color: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.track-album-link:hover {
+  color: #e8d9b8;
+  text-decoration: underline;
+}
 .track-added {
   font-size: 12px;
   color: var(--outline-soft);
@@ -1052,6 +1031,7 @@ td.numeric, th.numeric { text-align: center; }
 }
 
 .track-card {
+  user-select: none;
   background: var(--container-dark);
   border: 3px solid var(--outline);
   border-radius: 6px;

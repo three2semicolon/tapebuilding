@@ -6,13 +6,14 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { api, type LibraryParams, type LibraryRow } from '@/services/api'
+import { api, playlistFileName, type LibraryParams, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { TrackGrid } from './TrackGrid'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
 import { AddSongsPanel } from './AddSongsPanel'
 import { albumPath } from './AlbumView'
+import { playRows } from '@/store/playback'
 import { SyncPreviewPanel } from './SyncPreviewPanel'
 import { Icon } from './ui/Icon'
 import { LayoutGrid, List, SortAsc, SortDesc, RefreshCw } from 'lucide-react'
@@ -275,8 +276,10 @@ export function LibraryView({
         if (!newName) return
         try {
           await api.createPlaylist(newName)
+          // the menu action is "add these tracks to a NEW playlist"
+          await api.applyOps(playlistFileName(newName), [{ op: 'add', paths }])
           queryClient.invalidateQueries({ queryKey: ['playlists'] })
-          showToast?.(`Playlist "${newName}" created`, { type: 'success' })
+          showToast?.(`Playlist "${newName}" created with ${paths.length} track(s)`, { type: 'success' })
         } catch (err) {
           toastError?.(`Failed to create playlist: ${err}`)
         }
@@ -570,6 +573,7 @@ export function LibraryView({
           <TrackGrid
             tracks={tracks}
             selected={Array.from(selectedPaths)}
+            onRowClick={(t) => playRows(tracks, t)}
             onSelectionChange={(paths) => {
               setSelection(paths)
               setPlaylistContext(paths.length > 0 ? null : null)
@@ -609,6 +613,16 @@ export function LibraryView({
             playingCrateRel={playingCrateRel}
             playlist={null}
             menuActions={menuActions}
+            onRowClick={(t) => playRows(tracks, t as LibraryRow)}
+            onArtistClick={(artist) => {
+              if (artist.trim()) navigate(`/artist/${encodeURIComponent(artist.trim())}`)
+            }}
+            onAlbumClick={(t) => {
+              const album = ('album' in t ? t.album : '').trim()
+              if (!album) return
+              const aa = ('albumartist' in t ? t.albumartist : '') || t.artist || ''
+              navigate(albumPath(aa.trim(), album))
+            }}
           />
         )}
         {tracks.length === 0 && (

@@ -26,6 +26,8 @@ interface TrackGridProps {
   tracks: LibraryRow[]
   selected: string[]
   onSelectionChange: (paths: string[]) => void
+  /** Plain click on a card: play it. Selection needs shift / ctrl-click or the checkbox. */
+  onRowClick?: (track: LibraryRow) => void
   contextMenu?: React.ReactNode
   menuActions?: MenuCallbacks
   /** Playlist name scoping the menu (null in library views). */
@@ -40,6 +42,7 @@ export function TrackGrid({
   tracks,
   selected: selectedProp,
   onSelectionChange,
+  onRowClick,
   contextMenu,
   menuActions,
   playlist = null,
@@ -60,15 +63,17 @@ export function TrackGrid({
       const path = track.path
       if (!path) return
 
-      if (e.shiftKey && anchorIndexRef.current != null) {
-        // Range selection from anchor to current
-        const start = Math.min(anchorIndexRef.current, index)
-        const end = Math.max(anchorIndexRef.current, index)
-        const next = new Set(selectedSet)
+      if (e.shiftKey) {
+        // Range from the anchor (last clicked card) to this one
+        const anchor = anchorIndexRef.current ?? index
+        const start = Math.min(anchor, index)
+        const end = Math.max(anchor, index)
+        const next = new Set<string>(e.ctrlKey || e.metaKey ? selectedSet : [])
         for (let i = start; i <= end; i++) {
-          const p = tracks[i].path
+          const p = tracks[i]?.path
           if (p) next.add(p)
         }
+        if (anchorIndexRef.current == null) anchorIndexRef.current = index
         const arr = Array.from(next)
         setInternalSelected(next)
         onSelectionChange(arr)
@@ -82,14 +87,16 @@ export function TrackGrid({
         onSelectionChange(arr)
         anchorIndexRef.current = index
       } else {
-        // Select only this track
-        const arr = [path]
-        setInternalSelected(new Set([path]))
-        onSelectionChange(arr)
+        // Plain click plays the track
+        if (selectedSet.size > 0) {
+          setInternalSelected(new Set())
+          onSelectionChange([])
+        }
         anchorIndexRef.current = index
+        onRowClick?.(track)
       }
     },
-    [tracks, selectedSet, onSelectionChange]
+    [tracks, selectedSet, onSelectionChange, onRowClick]
   )
 
   const handlePointerDownCapture = useCallback(

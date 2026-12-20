@@ -9,7 +9,7 @@
 import { useState, useCallback, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { api, type Playlist, type FolderNode, type PlaylistNode } from '@/services/api'
+import { api, playlistFileName, type Playlist, type FolderNode, type PlaylistNode } from '@/services/api'
 import { SourceBadge } from './ui/SourceBadge'
 import { Icon } from './ui/Icon'
 import { MoreHorizontal, Plus, Library, Play, Clock, Copy, Settings, Folder, FolderOpen, ChevronRight, ChevronDown } from 'lucide-react'
@@ -74,7 +74,7 @@ export function Sidebar({
   const getUniquePlaylistName = useCallback((): string => {
     let name = 'New playlist'
     let i = 1
-    while (playlists.some((p) => p.name === name)) {
+    while (playlists.some((p) => p.name === playlistFileName(name))) {
       name = `New playlist ${i}`
       i++
     }

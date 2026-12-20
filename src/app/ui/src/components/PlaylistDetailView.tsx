@@ -10,14 +10,16 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useSelectedPaths, useSelectionStore } from '@/store/useSelectionStore'
 import {
   api,
+  playlistFileName,
   type PlaylistDetail,
+  type PlaylistEntry,
   type Op,
 } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { CoverImage } from './CoverImage'
 import { SourceBadge } from './ui/SourceBadge'
 import { TrackMenu } from './TrackMenu'
-import { AudioPlayer } from './AudioPlayer'
+import { playRows } from '@/store/playback'
 import { albumPath } from './AlbumView'
 import { TagEditorDialog } from './TagEditorDialog'
 import { MultiSelectBar } from './MultiSelectBar'
@@ -334,8 +336,10 @@ export function PlaylistDetailView({
         if (!newName) return
         try {
           await api.createPlaylist(newName)
+          // the menu action is "add these tracks to a NEW playlist"
+          await api.applyOps(playlistFileName(newName), [{ op: 'add', paths }])
           queryClient.invalidateQueries({ queryKey: ['playlists'] })
-          showToast?.(`Playlist "${newName}" created`, { type: 'success' })
+          showToast?.(`Playlist "${newName}" created with ${paths.length} track(s)`, { type: 'success' })
         } catch (err) {
           toastError?.(`Failed to create playlist: ${err}`)
         }
@@ -469,10 +473,9 @@ export function PlaylistDetailView({
     else navigate(`/artist/${encodeURIComponent(artist)}`)
   }, [playlist, selectedPaths, onGoToArtist, navigate])
 
-  const handleGoToAlbum = useCallback(async () => {
-    const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
-    const album = (track?.album || '').trim()
-    if (!track || !album) return
+  const goToAlbumOf = useCallback(async (track: PlaylistEntry) => {
+    const album = (track.album || '').trim()
+    if (!album) return
     if (onGoToAlbum) {
       onGoToAlbum(track.artist ?? '', album)
       return
@@ -490,7 +493,12 @@ export function PlaylistDetailView({
       // fall back to the entry's artist
     }
     navigate(albumPath(albumArtist, album))
-  }, [playlist, selectedPaths, onGoToAlbum, navigate])
+  }, [onGoToAlbum, navigate])
+
+  const handleGoToAlbum = useCallback(async () => {
+    const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
+    if (track) await goToAlbumOf(track)
+  }, [playlist, selectedPaths, goToAlbumOf])
 
   const handleEditTags = useCallback((_paths: string[]) => {
     const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
@@ -762,19 +770,16 @@ export function PlaylistDetailView({
             ]}
           />
 
-          {/* inline audio player: plays the first selected track */}
-          {selectedEntryPaths.length > 0 && (
-            <AudioPlayer
-              srcPath={selectedEntryPaths[0].path ?? null}
-              title={selectedEntryPaths[0].title}
-              artist={selectedEntryPaths[0].artist}
-            />
-          )}
-
           <TrackTable
             tracks={entries}
             selected={Array.from(selectedPaths)}
-            onRowClick={() => {}}
+            onRowClick={(t) => playRows(entries, t as PlaylistEntry)}
+            onArtistClick={(artist) => {
+              if (!artist.trim()) return
+              if (onGoToArtist) onGoToArtist(artist.trim())
+              else navigate(`/artist/${encodeURIComponent(artist.trim())}`)
+            }}
+            onAlbumClick={(t) => void goToAlbumOf(t as PlaylistEntry)}
             onSelectionChange={(paths) => {
               setSelection(paths)
               setPlaylistContext(paths.length > 0 ? name : null)

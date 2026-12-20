@@ -519,7 +519,17 @@ class PlaylistCreate(BaseModel):
 @router.post("/api/playlists")
 def create_playlist(pl: PlaylistCreate):
     pl_dir = playlists_path()
-    path = pl.path if os.path.isabs(pl.path) else os.path.join(pl_dir, pl.path)
+    name = pl.path
+    if not os.path.isabs(name):
+        # Playlists are only listed if they carry an .m3u/.m3u8 extension, so a
+        # bare name ("New playlist") would create an invisible file.
+        if not name.lower().endswith((".m3u", ".m3u8")):
+            name += ".m3u8"
+        if confine(pl_dir, name) is None:
+            return JSONResponse({"error": "invalid name"}, status_code=400)
+    path = name if os.path.isabs(name) else os.path.join(pl_dir, name)
+    if os.path.exists(path):
+        return JSONResponse({"error": "playlist already exists"}, status_code=409)
     # app-owned playlists are always local and always stamped
     write_m3u8(path, pl.entries, source="local")
     invalidate_index()

@@ -1,0 +1,122 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import { PlayerProvider } from './PlayerProvider'
+import { PlayerBar } from './PlayerBar'
+import { usePlayerStore, type PlayerTrack } from '@/store/usePlayerStore'
+import { playRows } from '@/store/playback'
+import { type LibraryRow } from '@/services/api'
+
+const t = (n: number): PlayerTrack => ({
+  path: `a/${n}.mp3`,
+  crateRel: `a/${n}.mp3`,
+  title: `Song ${n}`,
+  artist: 'Artist',
+  album: 'Album',
+  duration: 200,
+})
+
+function row(n: number): LibraryRow {
+  return {
+    path: `/crate/a/${n}.mp3`,
+    crate_rel: `a/${n}.mp3`,
+    artist: 'Artist',
+    albumartist: 'Artist',
+    album: 'Album',
+    title: `Song ${n}`,
+    track: n,
+    disc: 1,
+    year: 2020,
+    length: 200,
+    url: '',
+  }
+}
+
+function setup() {
+  render(
+    <PlayerProvider>
+      <PlayerBar onOpenQueue={() => {}} />
+    </PlayerProvider>
+  )
+  const audio = document.querySelector('audio') as HTMLAudioElement
+  // jsdom has no media pipeline: stub what the provider calls
+  const play = vi.fn().mockResolvedValue(undefined)
+  const pause = vi.fn()
+  Object.defineProperty(audio, 'play', { value: play, configurable: true })
+  Object.defineProperty(audio, 'pause', { value: pause, configurable: true })
+  Object.defineProperty(audio, 'load', { value: vi.fn(), configurable: true })
+  return { audio, play, pause }
+}
+
+describe('player', () => {
+  beforeEach(() => {
+    usePlayerStore.setState({
+      track: null,
+      isPlaying: false,
+      volume: 1,
+      queue: [],
+      currentIndex: null,
+    })
+  })
+
+  it('changing volume does not reload or restart the track', () => {
+    const { audio } = setup()
+    act(() => usePlayerStore.getState().playQueue([t(1), t(2)], 0))
+    const srcSetter = vi.spyOn(audio, 'src', 'set')
+    const before = audio.getAttribute('src')
+    expect(before).toBe('/files/a/1.mp3')
+
+    act(() => usePlayerStore.getState().setVolume(0.4))
+    act(() => usePlayerStore.getState().setVolume(0.7))
+
+    expect(srcSetter).not.toHaveBeenCalled()
+    expect(audio.getAttribute('src')).toBe(before)
+    expect(audio.volume).toBeCloseTo(0.7)
+  })
+
+  it('pausing and resuming does not reload the source either', () => {
+    const { audio, play } = setup()
+    act(() => usePlayerStore.getState().playQueue([t(1)], 0))
+    const srcSetter = vi.spyOn(audio, 'src', 'set')
+    act(() => usePlayerStore.getState().pause())
+    act(() => usePlayerStore.getState().play())
+    expect(srcSetter).not.toHaveBeenCalled()
+    expect(play).toHaveBeenCalled()
+  })
+
+  it('progress bar follows the audio element', () => {
+    const { audio } = setup()
+    act(() => usePlayerStore.getState().playQueue([t(1)], 0))
+    expect(screen.getByText(/0:00 \/ 3:20/)).toBeInTheDocument()
+
+    Object.defineProperty(audio, 'currentTime', { value: 65, configurable: true, writable: true })
+    act(() => {
+      audio.dispatchEvent(new Event('timeupdate'))
+    })
+    expect(screen.getByText(/1:05 \/ 3:20/)).toBeInTheDocument()
+    const fill = document.querySelector('.player-bar-progress-fill') as HTMLElement
+    expect(parseFloat(fill.style.width)).toBeCloseTo((65 / 200) * 100, 1)
+  })
+
+  it('loaded metadata updates duration without growing the queue', () => {
+    const { audio } = setup()
+    act(() => usePlayerStore.getState().playQueue([t(1), t(2)], 0))
+    Object.defineProperty(audio, 'duration', { value: 187, configurable: true })
+    act(() => {
+      audio.dispatchEvent(new Event('loadedmetadata'))
+    })
+    const s = usePlayerStore.getState()
+    expect(s.track?.duration).toBe(187)
+    expect(s.queue).toHaveLength(2)
+    expect(s.currentIndex).toBe(0)
+  })
+
+  it('playRows builds the queue from rows and starts at the clicked one', () => {
+    const rows = [row(1), row(2), row(3)]
+    playRows(rows, rows[1])
+    const s = usePlayerStore.getState()
+    expect(s.queue.map((q) => q.path)).toEqual(['a/1.mp3', 'a/2.mp3', 'a/3.mp3'])
+    expect(s.currentIndex).toBe(1)
+    expect(s.track?.title).toBe('Song 2')
+    expect(s.isPlaying).toBe(true)
+  })
+})
