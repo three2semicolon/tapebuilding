@@ -18,6 +18,7 @@ import { TagEditorDialog } from './TagEditorDialog'
 import { SelectionBar } from './SelectionBar'
 import { Icon } from './ui/Icon'
 import { usePlayerStore } from '@/store/usePlayerStore'
+import { pageTitle, useDocumentMeta } from '@/utils/useDocumentMeta'
 import { playRows, playRowsNext, queueRows, shuffleRows } from '@/store/playback'
 import { useSelectedPaths, useSelectionStore } from '@/store/useSelectionStore'
 import { type ToastShowOptions } from '@/components/ui/Toast'
@@ -111,6 +112,13 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
     )
     return rows
   }, [data])
+
+  // tab title and icon: "Album — Artist · tapedeck" with the album's cover
+  const firstCoverRel = tracks.find((t) => t.crate_rel)?.crate_rel
+  useDocumentMeta({
+    title: data ? pageTitle(data.artist ? `${data.name} — ${data.artist}` : data.name) : null,
+    icon: firstCoverRel ? `/api/library/cover?path=${encodeURIComponent(firstCoverRel)}` : null,
+  })
 
   // --- selection -----------------------------------------------------------
   const selectedPaths = useSelectedPaths()

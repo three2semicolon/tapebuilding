@@ -133,6 +133,14 @@ describe('queue drawer', () => {
     expect(document.querySelectorAll('.queue-drawer-handle')).toHaveLength(3)
   })
 
+  it('places rows with top, not a transform (dnd-kit measures rows with transforms stripped)', () => {
+    act(() => usePlayerStore.getState().playQueue([t(1), t(2), t(3)], 0))
+    render(<QueueDrawer open onOpenChange={() => {}} />)
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.queue-drawer-row'))
+    expect(rows.map((r) => r.style.top)).toEqual(['0px', '52px', '104px'])
+    for (const r of rows) expect(r.style.transform).not.toContain('translateY')
+  })
+
   it('dropping a row reorders the queue and keeps the playing track', () => {
     act(() => usePlayerStore.getState().playQueue([t(1), t(2), t(3), t(4)], 1))
     render(<QueueDrawer open onOpenChange={() => {}} />)

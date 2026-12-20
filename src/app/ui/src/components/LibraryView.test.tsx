@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
@@ -396,5 +396,21 @@ describe('LibraryView selection bar', () => {
     expect(await screen.findByText('3 selected')).toBeInTheDocument()
     await user.type(screen.getByPlaceholderText('artist / album / title / year'), 'zz')
     await waitFor(() => expect(screen.queryByRole('toolbar')).not.toBeInTheDocument(), { timeout: 2000 })
+  })
+})
+
+describe('LibraryView tab title', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'listPlaylists').mockResolvedValue({ playlists: [] } as never)
+    vi.spyOn(api, 'getLibrary').mockResolvedValue({ total: 0, rows: [], archive_path: '', scanning: false })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('says library, then the search in quotes once there is one', async () => {
+    renderAt('/library')
+    await waitFor(() => expect(document.title).toBe('library · tapedeck'))
+    cleanup()
+    renderAt('/library?q=foo')
+    await waitFor(() => expect(document.title).toBe('"foo" · library · tapedeck'))
   })
 })

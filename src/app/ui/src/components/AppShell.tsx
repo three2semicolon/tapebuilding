@@ -23,6 +23,7 @@ import {
   Route,
   Navigate,
   useNavigate,
+  useLocation,
 } from 'react-router-dom'
 import { api, playlistFileName, type Playlist } from '@/services/api'
 import { Sidebar } from './Sidebar'
@@ -43,14 +44,38 @@ import { QueueDrawer } from './QueueDrawer'
 import { Icon } from './ui/Icon'
 import { usePlayerBarHidden } from '@/utils/usePlayerBarHidden'
 import { usePlayerStore } from '@/store/usePlayerStore'
+import { pageTitle, useDocumentMeta } from '@/utils/useDocumentMeta'
 
 interface AppShellProps {
   className?: string
 }
 
+const SHELL_TITLES: Record<string, string> = {
+  '/albums': 'albums',
+  '/artists': 'artists',
+  '/playlists': 'playlists',
+  '/duplicates': 'duplicates',
+  '/config': 'config',
+  '/jobs': 'jobs',
+  '/download': 'download',
+}
+
+/** "<view> · tapedeck" for the simple routes; null where the page sets its own. */
+export function shellPageTitle(pathname: string): string | null {
+  const path = pathname.replace(/\/+$/, '') || '/'
+  if (/^\/playlist\/[^/]+\/match-review$/.test(path)) return pageTitle('match review')
+  const name = SHELL_TITLES[path]
+  return name ? pageTitle(name) : null
+}
+
 export function AppShell({ className }: AppShellProps) {
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
+
+  // Tab title for the pages that don't set their own (library, album, artist
+  // and playlist pages do: they know the name and the cover).
+  useDocumentMeta({ title: shellPageTitle(location.pathname) })
 
   const { data } = useQuery({
     queryKey: ['playlists'],

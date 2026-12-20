@@ -9,6 +9,7 @@ import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-quer
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, playlistDisplayName, playlistFileName, type LibraryParams, type LibraryRow } from '@/services/api'
 import { SelectionBar } from './SelectionBar'
+import { pageTitle, useDocumentMeta } from '@/utils/useDocumentMeta'
 import { TrackTable } from './TrackTable'
 import { LibraryPager, pageCount } from './LibraryPager'
 import { TrackGrid } from './TrackGrid'
@@ -74,6 +75,15 @@ export function LibraryView({
   const committedAlbum = inRouteMode ? routeAlbum : url.album
   const committedPlaylist = url.playlist
   const committedYear = url.year
+
+  // tab title: the artist page, a searched library, or just "library"
+  useDocumentMeta({
+    title: isArtistRoute
+      ? pageTitle(routeArtist)
+      : committedQuery
+        ? pageTitle(`"${committedQuery}"`, 'library')
+        : pageTitle('library'),
+  })
   // a view in the URL (a shared link, back/forward) wins over the remembered choice
   const [savedView, setSavedView] = useLocalStorageState<ViewMode>('libraryView', 'list', isViewMode)
   const viewMode: ViewMode = url.view || savedView

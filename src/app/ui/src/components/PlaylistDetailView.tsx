@@ -28,6 +28,7 @@ import { Icon } from './ui/Icon'
 import { albumPath } from './AlbumView'
 import { TagEditorDialog } from './TagEditorDialog'
 import { SelectionBar } from './SelectionBar'
+import { pageTitle, useDocumentMeta } from '@/utils/useDocumentMeta'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
@@ -106,6 +107,12 @@ export function PlaylistDetailView({
   }
 
   const playlist: PlaylistDetail | undefined = detail
+
+  // tab title and icon: "Name · tapedeck" with the playlist's cover (as in the sidebar)
+  useDocumentMeta({
+    title: pageTitle(playlistDisplayName(name)),
+    icon: (playlistsData?.playlists ?? []).find((p) => p.name === name)?.cover ?? null,
+  })
 
   // --- selection handling -------------------------------------------------
   const handleSelectAll = () => {

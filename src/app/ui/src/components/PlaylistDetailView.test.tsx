@@ -67,6 +67,7 @@ describe('PlaylistDetailView title', () => {
     const heading = () => screen.getByRole('heading', { level: 2 })
     await waitFor(() => expect(heading()).toHaveTextContent('One'))
     expect(heading()).not.toHaveTextContent('.m3u8')
+    expect(document.title).toBe('One · tapedeck')
 
     // start a rename, then switch playlists from the sidebar
     await user.click(screen.getByRole('button', { name: 'rename' }))
@@ -74,6 +75,7 @@ describe('PlaylistDetailView title', () => {
     await user.click(screen.getByRole('button', { name: 'go two' }))
 
     await waitFor(() => expect(heading()).toHaveTextContent('Two'))
+    expect(document.title).toBe('Two · tapedeck')
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'go one' }))

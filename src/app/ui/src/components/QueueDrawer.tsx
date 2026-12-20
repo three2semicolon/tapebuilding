@@ -6,18 +6,28 @@
  * order. Rows can be dragged by their handle (or with the keyboard on the
  * handle) to reorder; under shuffle that changes the play order. The list is
  * virtualized so very large queues (a whole library) stay cheap to render.
+ *
+ * Drag details worth knowing: dnd-kit measures every row with its CSS transform
+ * stripped, so rows are placed with `top`, never `transform` (a translateY made
+ * every row look like it sat at the top, and drops always landed there). Rows
+ * don't shuffle aside while dragging; a drag overlay follows the pointer and the
+ * row under it shows a line where the track will land. The dragged row is always
+ * kept rendered, so scrolling away from it mid-drag can't drop it.
  */
 
-import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { defaultRangeExtractor, useVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
 import {
   DndContext,
+  DragOverlay,
   KeyboardSensor,
   PointerSensor,
   closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragStartEvent,
 } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { useShallow } from 'zustand/react/shallow'
@@ -59,12 +69,27 @@ export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
     [rows, queue.length]
   )
 
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const activePos = activeId == null ? -1 : ids.indexOf(activeId)
+  const activePosRef = useRef(-1)
+  activePosRef.current = activePos
+
   const listRef = useRef<HTMLDivElement>(null)
   const virtualizer = useVirtualizer({
     count: open ? queue.length : 0,
     getScrollElement: () => listRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: 8,
+    // keep the dragged row mounted while the list scrolls under it
+    rangeExtractor: (range) => {
+      const base = defaultRangeExtractor(range)
+      const a = activePosRef.current
+      if (a >= 0 && a < range.count && !base.includes(a)) {
+        base.push(a)
+        base.sort((x, y) => x - y)
+      }
+      return base
+    },
   })
 
   // bring the playing track into view when the drawer opens
@@ -80,8 +105,10 @@ export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
 
+  const handleDragStart = useCallback(({ active }: DragStartEvent) => setActiveId(String(active.id)), [])
   const handleDragEnd = useCallback(
     ({ active, over }: DragEndEvent) => {
+      setActiveId(null)
       if (!over || over.id === active.id) return
       const from = ids.indexOf(String(active.id))
       const to = ids.indexOf(String(over.id))
@@ -119,8 +146,14 @@ export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
             queue is empty
           </div>
         ) : (
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-            <SortableContext items={ids}>
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragStart={handleDragStart}
+            onDragEnd={handleDragEnd}
+            onDragCancel={() => setActiveId(null)}
+          >
+            <SortableContext items={ids} strategy={noShift}>
               <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
                 {virtualizer.getVirtualItems().map((v) => {
                   const pos = v.index
@@ -142,6 +175,19 @@ export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
                 })}
               </div>
             </SortableContext>
+            {createPortal(
+              <DragOverlay zIndex={400} dropAnimation={null}>
+                {activePos >= 0 && queue[rows ? rows[activePos] : activePos] ? (
+                  <RowBody
+                    className="queue-drawer-row overlay"
+                    pos={activePos}
+                    track={queue[rows ? rows[activePos] : activePos]}
+                    isCurrent={(rows ? rows[activePos] : activePos) === currentIndex}
+                  />
+                ) : null}
+              </DragOverlay>,
+              document.body
+            )}
           </DndContext>
         )}
       </div>
@@ -159,32 +205,53 @@ interface QueueRowProps {
   onRemove: () => void
 }
 
+/** Rows stay put while dragging; the overlay and the drop line show the move. */
+const noShift = () => null
+
 function QueueRow({ id, pos, virtualItem, track, isCurrent, onPlay, onRemove }: QueueRowProps) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useSortable({ id })
-  const drag = transform ? ` translate(${transform.x}px, ${transform.y}px)` : ''
+  const { attributes, listeners, setNodeRef, isDragging, isOver, activeIndex, overIndex } = useSortable({ id })
+  // the line shows where the track lands: below the row when moving down, above when moving up
+  const drop = isOver && !isDragging ? (overIndex > activeIndex ? 'drop-after' : 'drop-before') : ''
   return (
-    <div
+    <RowBody
       ref={setNodeRef}
-      className={`queue-drawer-row ${isCurrent ? 'current' : ''} ${isDragging ? 'dragging' : ''}`}
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        height: virtualItem.size,
-        transform: `translateY(${virtualItem.start}px)${drag}`,
-      }}
+      className={`queue-drawer-row ${isCurrent ? 'current' : ''} ${isDragging ? 'dragging' : ''} ${drop}`}
+      style={{ position: 'absolute', top: virtualItem.start, left: 0, right: 0, height: virtualItem.size }}
+      pos={pos}
+      track={track}
+      isCurrent={isCurrent}
+      handleProps={{ ...attributes, ...listeners }}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('.queue-drawer-handle')) return
         onPlay()
       }}
-    >
+      onRemove={onRemove}
+    />
+  )
+}
+
+interface RowBodyProps {
+  className: string
+  pos: number
+  track: PlayerTrack
+  isCurrent: boolean
+  style?: React.CSSProperties
+  handleProps?: Record<string, unknown>
+  onClick?: (e: React.MouseEvent) => void
+  onRemove?: () => void
+}
+
+const RowBody = forwardRef<HTMLDivElement, Omit<RowBodyProps, 'ref'>>(function RowBody(
+  { className, pos, track, isCurrent, style, handleProps, onClick, onRemove },
+  ref
+) {
+  return (
+    <div ref={ref} className={className} style={style} onClick={onClick}>
       <div
         className="queue-drawer-handle"
         title="drag to reorder"
         aria-label={`reorder ${track.title}`}
-        {...attributes}
-        {...listeners}
+        {...handleProps}
       >
         <Icon as={GripVertical} size={14} />
       </div>
@@ -200,7 +267,7 @@ function QueueRow({ id, pos, virtualItem, track, isCurrent, onPlay, onRemove }: 
         </div>
       )}
       {/* the playing track can't be removed */}
-      {!isCurrent && (
+      {!isCurrent && onRemove && (
         <button
           className="btn icon"
           onClick={(e) => {
@@ -214,4 +281,4 @@ function QueueRow({ id, pos, virtualItem, track, isCurrent, onPlay, onRemove }: 
       )}
     </div>
   )
-}
+})
