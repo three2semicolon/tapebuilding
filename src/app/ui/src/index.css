@@ -728,6 +728,8 @@ td.numeric, th.numeric { text-align: center; }
   gap: 8px;
   flex-shrink: 0;
 }
+.player-bar-toggle { opacity: 0.55; }
+.player-bar-toggle.active { opacity: 1; color: var(--outline); }
 .player-bar-info {
   flex: 1;
   min-width: 0;
@@ -1327,3 +1329,21 @@ td.numeric, th.numeric { text-align: center; }
   margin: 4px 0;
   background: var(--container-light);
 }
+
+/* ---------- library tabs / artists / playlist list ---------- */
+.library-tabs { display: flex; gap: 4px; margin-right: 8px; }
+.library-tabs a { text-decoration: none; }
+.artist-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 10px; border-bottom: 1px solid var(--container-light); cursor: pointer;
+}
+.artist-row:hover { background: var(--container-light); }
+.artist-name { font-weight: 600; }
+.playlist-rows { display: flex; flex-direction: column; margin-bottom: 16px; }
+.playlist-row {
+  display: grid; grid-template-columns: 44px 1fr auto auto auto auto; gap: 12px;
+  align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--container-light); cursor: pointer;
+}
+.playlist-row:hover { background: var(--container-light); }
+.playlist-row .cover { width: 40px; height: 40px; margin: 0; border: 2px solid var(--outline); border-radius: 3px; overflow: hidden; }
+.playlist-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

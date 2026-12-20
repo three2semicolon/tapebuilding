@@ -234,6 +234,26 @@ def health():
 
 
 # ---------------------------------------------------------------- SPA fallback
+# Client routes whose last segment is a user-supplied name that may contain
+# dots (playlist files end in .m3u8; albums/artists can be "Vol. 2", "Mr. X").
+_SPA_NAME_ROUTES = ("playlist/", "album/", "artist/")
+
+
+def _is_spa_route(full_path: str) -> bool:
+    """True if ``full_path`` should be answered with the SPA's index.html.
+
+    A dotted segment normally means a file-like path (``/escape.txt`` left
+    over from a traversal payload) and is refused, but not under the name
+    routes above. ``.`` / ``..`` segments are always refused.
+    """
+    segments = full_path.split("/")
+    if any(seg in (".", "..") for seg in segments):
+        return False
+    if full_path.startswith(_SPA_NAME_ROUTES):
+        return True
+    return not any("." in seg for seg in segments)
+
+
 # Serve the built React SPA for any route not handled by the API routers.
 # Registered LAST so /api, /files, /static, /assets all take precedence.
 if _DIST_DIR.is_dir():
@@ -244,10 +264,9 @@ if _DIST_DIR.is_dir():
         if full_path.startswith(("api/", "files/", "static/", "assets/")):
             return Response(status_code=404)
         # Path traversal payloads that survive URL normalization (e.g. httpx
-        # resolves /files/../escape.txt to /escape.txt) can reach here.  Any
-        # segment containing a dot indicates a file-like path rather than a
-        # client-side route - return 404 rather than serving the SPA.
-        if any("." in seg for seg in full_path.split("/")):
+        # resolves /files/../escape.txt to /escape.txt) can reach here, as
+        # can file-like paths. See _is_spa_route for what counts as a route.
+        if not _is_spa_route(full_path):
             return Response(status_code=404)
         return FileResponse(str(_DIST_DIR / "index.html"))
 

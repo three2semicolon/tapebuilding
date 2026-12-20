@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Play } from 'lucide-react'
+import { Play, Shuffle } from 'lucide-react'
 import { api, playlistFileName, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { TrackMenu } from './TrackMenu'
@@ -18,7 +18,7 @@ import { TagEditorDialog } from './TagEditorDialog'
 import { MultiSelectBar } from './MultiSelectBar'
 import { Icon } from './ui/Icon'
 import { usePlayerStore } from '@/store/usePlayerStore'
-import { playRows } from '@/store/playback'
+import { playRows, shuffleRows } from '@/store/playback'
 import { useSelectedPaths, useSelectionStore } from '@/store/useSelectionStore'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
@@ -303,6 +303,9 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
           <div className="page-actions">
             <button className="btn" onClick={() => playFrom(0)}>
               <Icon as={Play} size={12} /> play album
+            </button>
+            <button className="btn secondary" onClick={() => shuffleRows(tracks)}>
+              <Icon as={Shuffle} size={12} /> shuffle
             </button>
             <button
               className="btn secondary"

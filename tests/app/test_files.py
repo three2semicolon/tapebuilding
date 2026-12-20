@@ -128,3 +128,13 @@ def test_library_url_points_at_served_file(client, monkeypatch, tmp_path):
     resp = client("GET", url)
     assert resp.status_code == 200
     assert resp.content == track.read_bytes()
+
+
+def test_spa_route_dot_rules():
+    from app.main import _is_spa_route
+    assert _is_spa_route("playlist/test.m3u8")
+    assert _is_spa_route("album/Vol.%202%7Cx")
+    assert _is_spa_route("library")
+    assert not _is_spa_route("escape.txt")
+    assert not _is_spa_route("playlist/../x")
+    assert not _is_spa_route("foo/bar.js")

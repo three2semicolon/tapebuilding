@@ -250,6 +250,8 @@ export const api = {
 
   getAlbums: () => request('/api/albums') as Promise<{ albums: Album[] }>,
 
+  getArtists: () => request('/api/artists') as Promise<{ artists: Artist[] }>,
+
   getAlbum: (id: string) =>
     request(`/api/albums/${encodeURIComponent(id)}`) as Promise<AlbumDetail>,
 
@@ -470,6 +472,14 @@ export interface Album {
   name: string
   artist: string
   track_count: number
+  /** crate-relative path of a track to pull cover art from */
+  cover?: string
+}
+
+export interface Artist {
+  name: string
+  track_count: number
+  album_count: number
 }
 
 export interface AlbumDetail {

@@ -44,6 +44,16 @@ def _add_url(rows):
     return out
 
 
+def _crate_rel(path: str, root: str) -> str:
+    """crate-relative, '/'-separated form of an absolute track path."""
+    if not path:
+        return ""
+    try:
+        return os.path.relpath(path, root).replace(os.sep, "/")
+    except ValueError:
+        return path
+
+
 def _album_id(albumartist: str, album: str) -> str:
     """stable, URL-safe id for an (albumartist, album) group."""
     return quote(albumartist or "", safe="") + "|" + quote(album or "", safe="")
@@ -130,6 +140,7 @@ def library_albums():
         status = _lib_index.status()
 
     rows, _, _, _ = _lib_index._snapshot()
+    root = archive_path()
     groups: dict[tuple[str, str], dict] = {}
     for r in rows:
         aa = (r.get("albumartist") or r.get("artist") or "").strip()
@@ -137,16 +148,56 @@ def library_albums():
         key = (aa, al)
         g = groups.get(key)
         if g is None:
-            g = groups[key] = {"artist": aa, "album": al, "tracks": 0}
+            # first track's crate-relative path doubles as the cover reference
+            # (the UI feeds it to /api/library/cover)
+            g = groups[key] = {
+                "artist": aa, "album": al, "tracks": 0,
+                "cover": _crate_rel(r.get("path", ""), root),
+            }
         g["tracks"] += 1
 
     albums = [
         {"id": _album_id(g["artist"], g["album"]), "name": g["album"],
-         "artist": g["artist"], "track_count": g["tracks"]}
+         "artist": g["artist"], "track_count": g["tracks"], "cover": g["cover"]}
         for g in groups.values()
     ]
     albums.sort(key=lambda a: ((a["artist"] or "").lower(), (a["name"] or "").lower()))
     return {"albums": albums}
+
+
+# ---------------------------------------------------------------- artists
+
+@router.get("/api/artists")
+def library_artists():
+    """distinct artists (album-artist, falling back to artist) with album and
+    track counts. Same grouping rule as /api/albums."""
+    status = _lib_index.status()
+    if status["error"]:
+        return {"artists": [], "error": status["error"]}
+    if status["state"] == "idle":
+        _lib_index.load()
+        status = _lib_index.status()
+
+    rows, _, _, _ = _lib_index._snapshot()
+    groups: dict[str, dict] = {}
+    for r in rows:
+        name = (r.get("albumartist") or r.get("artist") or "").strip()
+        if not name:
+            continue
+        g = groups.get(name)
+        if g is None:
+            g = groups[name] = {"name": name, "tracks": 0, "albums": set()}
+        g["tracks"] += 1
+        album = (r.get("album") or "").strip()
+        if album:
+            g["albums"].add(album)
+
+    artists = [
+        {"name": g["name"], "track_count": g["tracks"], "album_count": len(g["albums"])}
+        for g in groups.values()
+    ]
+    artists.sort(key=lambda a: a["name"].lower())
+    return {"artists": artists}
 
 
 @router.get("/api/albums/{id}")

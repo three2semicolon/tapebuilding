@@ -5,7 +5,10 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Playlist } from '@/services/api'
+import { LayoutGrid, List } from 'lucide-react'
 import { PlaylistCard } from './PlaylistCard'
+import { PlaylistRow } from './PlaylistRow'
+import { Icon } from './ui/Icon'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface PlaylistsViewProps {
@@ -17,6 +20,22 @@ interface PlaylistsViewProps {
 
 export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: PlaylistsViewProps) {
   const [newName, setNewName] = useState('')
+  const [layout, setLayout] = useState<'cards' | 'list'>(() => {
+    try {
+      return localStorage.getItem('playlistsLayout') === 'list' ? 'list' : 'cards'
+    } catch {
+      return 'cards'
+    }
+  })
+  const toggleLayout = () => {
+    const next = layout === 'cards' ? 'list' : 'cards'
+    setLayout(next)
+    try {
+      localStorage.setItem('playlistsLayout', next)
+    } catch {
+      /* storage unavailable: layout just won't persist */
+    }
+  }
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['playlists'],
@@ -70,6 +89,14 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
       <div className="page-header">
         <h2>playlists</h2>
         <div className="page-actions">
+          <button
+            className="btn small secondary"
+            onClick={toggleLayout}
+            title={`Switch to ${layout === 'cards' ? 'list' : 'cards'} view`}
+          >
+            <Icon as={layout === 'cards' ? List : LayoutGrid} size={13} />
+            {layout === 'cards' ? 'list' : 'cards'}
+          </button>
           <button className="btn secondary" onClick={() => refetch()}>
             refresh
           </button>
@@ -93,15 +120,24 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
         </form>
       </div>
 
-      <div className="playlists-grid">
-        {playlists.map((pl) => (
-          <PlaylistCard
-            key={pl.name}
-            playlist={pl}
-            onClick={onSelectPlaylist}
-            onDelete={handleDelete}
-          />
-        ))}
+      <div className={layout === 'list' ? 'playlist-rows' : 'playlists-grid'}>
+        {playlists.map((pl) =>
+          layout === 'list' ? (
+            <PlaylistRow
+              key={pl.name}
+              playlist={pl}
+              onClick={onSelectPlaylist}
+              onDelete={handleDelete}
+            />
+          ) : (
+            <PlaylistCard
+              key={pl.name}
+              playlist={pl}
+              onClick={onSelectPlaylist}
+              onDelete={handleDelete}
+            />
+          )
+        )}
         {playlists.length === 0 && (
           <div className="muted" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 24 }}>
             no playlists yet. create one above.

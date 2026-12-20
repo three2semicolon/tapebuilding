@@ -48,6 +48,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setPlaying,
     setDuration,
     togglePlay,
+    restartToken,
   } = usePlayerStore(
     useShallow((s) => ({
       track: s.track,
@@ -58,6 +59,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setPlaying: s.setPlaying,
       setDuration: s.setDuration,
       togglePlay: s.togglePlay,
+      restartToken: s.restartToken,
     }))
   )
 
@@ -96,6 +98,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [audioEl, src, isPlaying, setPlaying])
 
+  // repeat-one: the source didn't change, so restart the element by hand
+  const lastRestartRef = useRef(restartToken)
+  useEffect(() => {
+    if (restartToken === lastRestartRef.current) return
+    lastRestartRef.current = restartToken
+    const el = audioEl
+    if (!el || !src) return
+    playLoggedRef.current = false
+    el.currentTime = 0
+    el.play().catch(() => {})
+  }, [audioEl, src, restartToken])
+
   // 3. volume
   useEffect(() => {
     if (audioEl) audioEl.volume = volume
@@ -114,7 +128,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const completed = played >= 30 || (track.duration > 0 && played >= track.duration * 0.5)
       void api.logPlay(track.crateRel ?? track.path ?? '', played, completed)
     }
-    next()
+    next({ auto: true })
   }, [track, next, audioEl])
 
   const handleError = useCallback(() => {
@@ -164,7 +178,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     ms.setActionHandler('play', () => togglePlay())
     ms.setActionHandler('pause', () => togglePlay())
     ms.setActionHandler('previoustrack', previous)
-    ms.setActionHandler('nexttrack', next)
+    ms.setActionHandler('nexttrack', () => next())
 
     if (track) {
       ms.metadata = new MediaMetadata({

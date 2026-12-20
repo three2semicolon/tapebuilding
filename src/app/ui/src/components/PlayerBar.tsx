@@ -11,7 +11,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { usePlayerContext } from './PlayerProvider'
 import { Icon } from './ui/Icon'
-import { SkipBack, Pause, Play, SkipForward, Volume2, List } from 'lucide-react'
+import { SkipBack, Pause, Play, SkipForward, Volume2, List, Shuffle, Repeat, Repeat1 } from 'lucide-react'
 
 function formatTime(seconds: number): string {
   const s = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0
@@ -23,7 +23,8 @@ interface PlayerBarProps {
 }
 
 export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
-  const { track, isPlaying, volume, queue, togglePlay, next, previous, setVolume } =
+  const { track, isPlaying, volume, queue, togglePlay, next, previous, setVolume,
+    shuffle, repeat, toggleShuffle, cycleRepeat } =
     usePlayerStore(
     useShallow((s) => ({
       track: s.track,
@@ -34,6 +35,10 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
       next: s.next,
       previous: s.previous,
       setVolume: s.setVolume,
+      shuffle: s.shuffle,
+      repeat: s.repeat,
+      toggleShuffle: s.toggleShuffle,
+      cycleRepeat: s.cycleRepeat,
     }))
     )
   const { audio } = usePlayerContext()
@@ -99,6 +104,14 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
   return (
     <div className="player-bar">
       <div className="player-bar-controls">
+        <button
+          className={`btn icon player-bar-toggle ${shuffle ? 'active' : ''}`}
+          onClick={toggleShuffle}
+          title={`shuffle: ${shuffle ? 'on' : 'off'}`}
+          aria-pressed={shuffle}
+        >
+          <Icon as={Shuffle} size={16} />
+        </button>
         <button className="btn icon" onClick={handlePrevClick} title="previous">
           <Icon as={SkipBack} size={18} />
         </button>
@@ -107,6 +120,14 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
         </button>
         <button className="btn icon" onClick={handleNextClick} title="next">
           <Icon as={SkipForward} size={18} />
+        </button>
+        <button
+          className={`btn icon player-bar-toggle ${repeat !== 'off' ? 'active' : ''}`}
+          onClick={cycleRepeat}
+          title={`repeat: ${repeat}`}
+          aria-pressed={repeat !== 'off'}
+        >
+          <Icon as={repeat === 'one' ? Repeat1 : Repeat} size={16} />
         </button>
       </div>
 

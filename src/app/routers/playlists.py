@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from lib.m3u import (
     read_entries,
+    rel_to_playlist,
     read_m3u8,
     read_source,
     safe_name,
@@ -32,7 +33,6 @@ from lib.paths import (
     path_key,
     playlists_path,
     strict_crate_root,
-    to_rel,
 )
 from lib.tags import read_tags
 from lib.catalog.indexer import get_index
@@ -54,7 +54,7 @@ from lib.exclusion import (
 )
 from playlists.build import build_playlists, plan_playlist
 
-from app.services.guard import confine, resolve_in
+from app.services.guard import confine, resolve_track_in
 from app.services.library_index import LibraryIndex
 from app.services.membership import build_index as _build_membership, invalidate_index
 
@@ -847,11 +847,12 @@ def playlist_ops(name: str, body: OpsRequest):
             for p in paths:
                 # validate path is inside the crate
                 root = strict_crate_root()
-                cand = resolve_in(root, p)
+                cand = resolve_track_in(root, p)
                 if cand is None:
                     continue  # skip paths outside the crate or not on disk
                 tags = read_tags(cand) or {}
-                rel = to_rel(cand, os.path.dirname(path)) or os.path.basename(cand)
+                # `rel` is read back relative to the playlist's own folder
+                rel = rel_to_playlist(cand, path)
                 new_entries.append(
                     {
                         "track_id": "",
@@ -1007,7 +1008,7 @@ def relink_playlist(name: str):
                 if mp:
                     entries_raw[i]["path"] = mp
                     entries_raw[i]["exists"] = True
-                    entries_raw[i]["rel"] = to_rel(mp, os.path.dirname(path)) or os.path.basename(mp)
+                    entries_raw[i]["rel"] = rel_to_playlist(mp, path)
                     entries_raw[i]["artist"] = matched_entry.get("artist") or e.get("artist", "")
                     entries_raw[i]["title"] = matched_entry.get("title") or e.get("title", "")
                     entries_raw[i]["length"] = float(matched_entry.get("length") or length)

@@ -17,12 +17,20 @@ export interface PlayerTrack {
   duration: number           // seconds
 }
 
+export type RepeatMode = 'off' | 'all' | 'one'
+
 interface PlayerState {
   track: PlayerTrack | null
   isPlaying: boolean
   volume: number
   queue: PlayerTrack[]
   currentIndex: number | null
+  shuffle: boolean
+  repeat: RepeatMode
+  /** Bumped to make the audio element restart the current track (repeat-one). */
+  restartToken: number
+  /** Shuffle bookkeeping: queue indices already played, in order. */
+  playedOrder: number[]
 
   // --- playback control ---
   setTrack: (track: PlayerTrack, index?: number) => void
@@ -33,8 +41,13 @@ interface PlayerState {
   play: () => void
   pause: () => void
   togglePlay: () => void
-  next: () => void
+  /** Advance. `auto` is true when the track ended on its own (repeat-one replays it). */
+  next: (opts?: { auto?: boolean }) => void
   previous: () => void
+  toggleShuffle: () => void
+  cycleRepeat: () => void
+  /** Replace the queue and start at a random track with shuffle on. */
+  playShuffled: (queue: PlayerTrack[]) => void
   setVolume: (v: number) => void
   addToQueue: (track: PlayerTrack) => void
   removeFromQueue: (index: number) => void
@@ -48,6 +61,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   volume: 1,
   queue: [],
   currentIndex: null,
+  shuffle: false,
+  repeat: 'off',
+  restartToken: 0,
+  playedOrder: [],
 
   setTrack: (track, index) => {
     set({
@@ -61,8 +78,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   playQueue: (queue, startIndex) => {
     if (queue.length === 0) return
     const i = Math.min(Math.max(startIndex, 0), queue.length - 1)
-    set({ queue, currentIndex: i, track: queue[i], isPlaying: true })
+    set({ queue, currentIndex: i, track: queue[i], isPlaying: true, playedOrder: [i] })
   },
+
+  playShuffled: (queue) => {
+    if (queue.length === 0) return
+    const i = Math.floor(Math.random() * queue.length)
+    set({ queue, currentIndex: i, track: queue[i], isPlaying: true, shuffle: true, playedOrder: [i] })
+  },
+
+  toggleShuffle: () =>
+    set((s) => ({ shuffle: !s.shuffle, playedOrder: s.currentIndex != null ? [s.currentIndex] : [] })),
+
+  cycleRepeat: () =>
+    set((s) => ({ repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' })),
 
   setDuration: (seconds) => {
     const { track, queue, currentIndex } = get()
@@ -80,23 +109,54 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   pause: () => set({ isPlaying: false }),
   togglePlay: () => set((s) => ({ isPlaying: !s.isPlaying })),
 
-  next: () => {
-    const { queue, currentIndex } = get()
-    const nextIndex = (currentIndex ?? -1) + 1
-    if (nextIndex < queue.length) {
-      const nextTrack = queue[nextIndex]
-      set({ track: nextTrack, currentIndex: nextIndex, isPlaying: true })
-    } else {
-      set({ track: null, isPlaying: false, currentIndex: null })
+  next: (opts) => {
+    const { queue, currentIndex, shuffle, repeat, playedOrder, restartToken } = get()
+    if (queue.length === 0) return
+    if (opts?.auto && repeat === 'one' && currentIndex != null) {
+      set({ isPlaying: true, restartToken: restartToken + 1 })
+      return
     }
+    let nextIndex: number | null = null
+    let played = playedOrder
+    if (shuffle) {
+      const seen = new Set(playedOrder)
+      let pool = queue.map((_, i) => i).filter((i) => !seen.has(i))
+      if (pool.length === 0 && repeat === 'all') {
+        // everything has played: start a new shuffle round, avoiding an immediate repeat
+        played = currentIndex != null ? [currentIndex] : []
+        pool = queue.map((_, i) => i).filter((i) => i !== currentIndex)
+        if (pool.length === 0) pool = [0]
+      }
+      if (pool.length > 0) nextIndex = pool[Math.floor(Math.random() * pool.length)]
+    } else {
+      const i = (currentIndex ?? -1) + 1
+      if (i < queue.length) nextIndex = i
+      else if (repeat === 'all') nextIndex = 0
+    }
+    if (nextIndex === null) {
+      set({ track: null, isPlaying: false, currentIndex: null, playedOrder: [] })
+      return
+    }
+    set({
+      track: queue[nextIndex],
+      currentIndex: nextIndex,
+      isPlaying: true,
+      playedOrder: shuffle ? [...played, nextIndex] : played,
+    })
   },
 
   previous: () => {
-    const { queue, currentIndex } = get()
-    const prevIndex = (currentIndex ?? 0) - 1
+    const { queue, currentIndex, shuffle, repeat, playedOrder } = get()
+    if (shuffle && playedOrder.length > 1) {
+      const history = playedOrder.slice(0, -1)
+      const prevIndex = history[history.length - 1]
+      set({ track: queue[prevIndex], currentIndex: prevIndex, isPlaying: true, playedOrder: history })
+      return
+    }
+    let prevIndex = (currentIndex ?? 0) - 1
+    if (prevIndex < 0 && repeat === 'all' && !shuffle) prevIndex = queue.length - 1
     if (prevIndex >= 0) {
-      const prevTrack = queue[prevIndex]
-      set({ track: prevTrack, currentIndex: prevIndex, isPlaying: true })
+      set({ track: queue[prevIndex], currentIndex: prevIndex, isPlaying: true })
     }
   },
 
@@ -110,11 +170,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
     set((s) => {
       const next = [...s.queue]
       next.splice(index, 1)
-      return { queue: next }
+      // indices shifted: restart shuffle bookkeeping from the current track
+      let currentIndex = s.currentIndex
+      if (currentIndex != null && index < currentIndex) currentIndex -= 1
+      return {
+        queue: next,
+        currentIndex,
+        playedOrder: currentIndex != null && s.shuffle ? [currentIndex] : [],
+      }
     })
   },
 
-  clearQueue: () => set({ queue: [], currentIndex: null, track: null, isPlaying: false }),
+  clearQueue: () =>
+    set({ queue: [], currentIndex: null, track: null, isPlaying: false, playedOrder: [] }),
 
   setPlaying: (playing) => set({ isPlaying: playing }),
 }))

@@ -3,6 +3,7 @@
  * and virtualized track table.
  */
 
+import { LibraryTabs } from './LibraryBrowse'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -379,6 +380,7 @@ export function LibraryView({
       <div className="page-header">
         <h2>library</h2>
         <div className="page-actions">
+          {!isAlbumRoute && !isArtistRoute && <LibraryTabs />}
           {selectedPaths.size > 0 && (
             <>
               <button

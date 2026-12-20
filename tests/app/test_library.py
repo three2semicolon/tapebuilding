@@ -221,3 +221,9 @@ def test_config_download_format_quality(client, monkeypatch):
     body = client("GET", "/api/config").json()
     assert body["download_format"] == "flac"
     assert body["download_quality"] == "24bit"
+
+
+def test_artists_endpoint_exists(client):
+    resp = client("GET", "/api/artists")
+    assert resp.status_code == 200
+    assert "artists" in resp.json()

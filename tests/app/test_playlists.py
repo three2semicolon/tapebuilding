@@ -917,3 +917,42 @@ def test_create_playlist_refuses_to_overwrite(client, monkeypatch, tmp_path):
     client("POST", "/api/playlists", json={"path": "dup.m3u8", "entries": []})
     resp = client("POST", "/api/playlists", json={"path": "dup", "entries": []})
     assert resp.status_code == 409
+
+
+# ---------------------------------------------------------------- track path base
+
+import pytest
+
+
+@pytest.mark.parametrize("layout", ["sibling", "inside", "same"])
+@pytest.mark.parametrize("mode", ["abs", "rel"])
+def test_ops_add_rel_is_playlist_relative(client, monkeypatch, tmp_path, layout, mode):
+    crate = tmp_path / "crate"
+    pl = {"sibling": tmp_path / "playlists", "inside": crate / "playlists", "same": crate}[layout]
+    track = crate / "albums" / "x" / "s.flac"
+    track.parent.mkdir(parents=True)
+    pl.mkdir(parents=True, exist_ok=True)
+    track.write_bytes(b"fake audio")
+    monkeypatch.setenv("ARCHIVE_PATH", str(crate))
+    monkeypatch.setenv("PLAYLISTS_PATH", str(pl))
+    assert client("POST", "/api/playlists", json={"path": "t", "entries": []}).status_code == 200
+
+    p = str(track) if mode == "abs" else "albums/x/s.flac"
+    resp = client("POST", "/api/playlists/t.m3u8/ops", json={"ops": [{"op": "add", "paths": [p]}]})
+    assert resp.json()["ops"][0]["added"] == 1
+
+    j = client("GET", "/api/playlists/t.m3u8").json()
+    assert len(j["entries"]) == 1
+    assert len(j["ghosts"]) == 0
+
+
+def test_ops_add_rejects_absolute_path_outside_crate(client, monkeypatch, tmp_path):
+    crate = tmp_path / "crate"
+    crate.mkdir()
+    outside = tmp_path / "outside.flac"
+    outside.write_bytes(b"x")
+    monkeypatch.setenv("ARCHIVE_PATH", str(crate))
+    monkeypatch.setenv("PLAYLISTS_PATH", str(crate))
+    (crate / "t.m3u8").write_text("#EXTM3U\n", encoding="utf-8")
+    resp = client("POST", "/api/playlists/t.m3u8/ops", json={"ops": [{"op": "add", "paths": [str(outside)]}]})
+    assert resp.json()["ops"][0]["added"] == 0

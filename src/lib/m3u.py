@@ -40,6 +40,23 @@ def relativize(local_path, m3u_path):
     return rel.replace("\\", "/")
 
 
+def rel_to_playlist(local_path, m3u_path):
+    """path of ``local_path`` relative to the .m3u8's own folder, '/'-separated.
+
+    This is what a playlist entry's ``rel`` must be (read_entries resolves it
+    against the playlist's folder). Both sides are realpath'd so symlinked
+    crate / playlist folders compare correctly. Falls back to the absolute
+    path when no relative form exists (e.g. different drives on Windows).
+    """
+    base = os.path.realpath(os.path.dirname(os.path.abspath(m3u_path)))
+    target = os.path.realpath(local_path)
+    try:
+        rel = os.path.relpath(target, base)
+    except ValueError:
+        return target.replace("\\", "/")
+    return rel.replace("\\", "/")
+
+
 def _ext_seconds(length):
     s = int(round(length or 0))
     return s if s > 0 else -1

@@ -19,7 +19,9 @@ import { TrackTable } from './TrackTable'
 import { CoverImage } from './CoverImage'
 import { SourceBadge } from './ui/SourceBadge'
 import { TrackMenu } from './TrackMenu'
-import { playRows } from '@/store/playback'
+import { playRows, shuffleRows } from '@/store/playback'
+import { Play, Shuffle } from 'lucide-react'
+import { Icon } from './ui/Icon'
 import { albumPath } from './AlbumView'
 import { TagEditorDialog } from './TagEditorDialog'
 import { MultiSelectBar } from './MultiSelectBar'
@@ -639,6 +641,20 @@ export function PlaylistDetailView({
             <span className="tag">{playlist.etag}</span>
           </div>
           <div className="page-actions">
+            <button
+              className="btn"
+              onClick={() => entries.length > 0 && playRows(entries, entries.find((e) => e.exists !== false) ?? entries[0])}
+              disabled={!entries.some((e) => e.exists !== false)}
+            >
+              <Icon as={Play} size={12} /> play
+            </button>
+            <button
+              className="btn secondary"
+              onClick={() => shuffleRows(entries)}
+              disabled={!entries.some((e) => e.exists !== false)}
+            >
+              <Icon as={Shuffle} size={12} /> shuffle
+            </button>
             <button className="btn secondary" onClick={handleUndo} disabled={!playlist.edited}>
               undo
             </button>

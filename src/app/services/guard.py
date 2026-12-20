@@ -7,6 +7,7 @@ probe in :func:`resolve_in`, which is only used when we genuinely need to
 serve or read an existing file.
 """
 import os
+import re
 from urllib.parse import unquote
 
 from lib.paths import archive_path, playlists_path
@@ -54,6 +55,26 @@ def resolve_in(root, p):
     if candidate is None or not os.path.isfile(candidate):
         return None
     return candidate
+
+
+def resolve_track_in(root, p):
+    """Resolve a track reference to an existing file inside ``root``.
+
+    Accepts a crate-relative path (``albums/x/y.flac``) or an absolute path
+    (what the library API reports as ``path``). Absolute paths are only
+    accepted when they point inside ``root``. Returns the real absolute path,
+    or ``None`` if it's outside the crate or not a file.
+    """
+    s = str(p)
+    if os.path.isabs(s) or re.match(r"^[A-Za-z]:[\\/]", s):
+        real_root = os.path.realpath(root)
+        candidate = os.path.realpath(s)
+        try:
+            inside = os.path.commonpath([candidate, real_root]) == real_root
+        except ValueError:
+            inside = False
+        return candidate if inside and os.path.isfile(candidate) else None
+    return resolve_in(root, s)
 
 
 def safe_playlist_name(name):

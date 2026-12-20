@@ -27,6 +27,12 @@ export function toPlayerTrack(row: PlayableRow): PlayerTrack | null {
   }
 }
 
+/** Replace the queue with `rows` and start playing at a random track, shuffle on. */
+export function shuffleRows(rows: readonly PlayableRow[]): void {
+  const tracks = rows.map(toPlayerTrack).filter((t): t is PlayerTrack => t !== null)
+  usePlayerStore.getState().playShuffled(tracks)
+}
+
 /** Replace the queue with `rows` and start playing at `start`. */
 export function playRows(rows: readonly PlayableRow[], start: PlayableRow): void {
   const items: { row: PlayableRow; track: PlayerTrack }[] = []

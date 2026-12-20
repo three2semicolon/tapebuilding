@@ -14,6 +14,7 @@
  *   /download         -> download
  */
 
+import { AlbumsBrowser, ArtistsBrowser } from './LibraryBrowse'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -103,7 +104,8 @@ export function AppShell({ className }: AppShellProps) {
                 path="/album/:id"
                 element={<AlbumView showToast={show} toastError={error} prompt={prompt} />}
               />
-              <Route path="/albums" element={<LibraryView />} />
+              <Route path="/albums" element={<AlbumsBrowser />} />
+              <Route path="/artists" element={<ArtistsBrowser />} />
               <Route
                 path="/playlists"
                 element={

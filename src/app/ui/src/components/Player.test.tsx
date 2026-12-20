@@ -55,6 +55,9 @@ describe('player', () => {
       volume: 1,
       queue: [],
       currentIndex: null,
+      shuffle: false,
+      repeat: 'off',
+      playedOrder: [],
     })
   })
 
@@ -118,5 +121,40 @@ describe('player', () => {
     expect(s.currentIndex).toBe(1)
     expect(s.track?.title).toBe('Song 2')
     expect(s.isPlaying).toBe(true)
+  })
+  it('repeat all wraps at the end of the queue; off stops', () => {
+    usePlayerStore.getState().playQueue([t(1), t(2)], 1)
+    usePlayerStore.setState({ repeat: 'all' })
+    act(() => usePlayerStore.getState().next())
+    expect(usePlayerStore.getState().currentIndex).toBe(0)
+    usePlayerStore.setState({ repeat: 'off' })
+    act(() => usePlayerStore.getState().playQueue([t(1), t(2)], 1))
+    act(() => usePlayerStore.getState().next())
+    expect(usePlayerStore.getState().track).toBeNull()
+  })
+
+  it('repeat one replays on natural end but manual next advances', () => {
+    usePlayerStore.getState().playQueue([t(1), t(2)], 0)
+    usePlayerStore.setState({ repeat: 'one' })
+    const tok = usePlayerStore.getState().restartToken
+    act(() => usePlayerStore.getState().next({ auto: true }))
+    expect(usePlayerStore.getState().currentIndex).toBe(0)
+    expect(usePlayerStore.getState().restartToken).toBe(tok + 1)
+    act(() => usePlayerStore.getState().next())
+    expect(usePlayerStore.getState().currentIndex).toBe(1)
+  })
+
+  it('shuffle visits every track once, and previous walks back', () => {
+    const q = [t(1), t(2), t(3), t(4)]
+    usePlayerStore.getState().playQueue(q, 0)
+    usePlayerStore.getState().toggleShuffle()
+    const seen = [usePlayerStore.getState().currentIndex]
+    for (let i = 0; i < 3; i++) {
+      act(() => usePlayerStore.getState().next())
+      seen.push(usePlayerStore.getState().currentIndex)
+    }
+    expect(new Set(seen).size).toBe(4)
+    act(() => usePlayerStore.getState().previous())
+    expect(usePlayerStore.getState().currentIndex).toBe(seen[2])
   })
 })

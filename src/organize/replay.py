@@ -22,8 +22,8 @@ import json
 import os
 
 from organize.journal import iter_done_moves, journal_path, list_runs
-from lib.m3u import read_entries, read_source, write_m3u8
-from lib.paths import path_key, playlists_path, to_rel
+from lib.m3u import read_entries, read_source, rel_to_playlist, write_m3u8
+from lib.paths import path_key, playlists_path
 
 
 _CURSOR_NAME = ".journal_cursor.json"
@@ -124,7 +124,7 @@ def _rewrite_playlist_entries(pl_path, base, moves_map):
         if dst is None:
             continue
         e["path"] = dst
-        e["rel"] = to_rel(dst, base) or os.path.basename(dst)
+        e["rel"] = rel_to_playlist(dst, pl_path)
         e["exists"] = os.path.isfile(dst)
         changed = True
     if changed:
