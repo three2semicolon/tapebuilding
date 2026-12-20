@@ -29,7 +29,8 @@ export interface LibraryUrlState {
   playlist: string
   /** "1994", "1990-1999" or "1990s"; sent to the backend as typed */
   year: string
-  view: 'list' | 'grid'
+  /** '' = not in the URL: use the remembered choice (see LibraryView) */
+  view: '' | 'list' | 'grid'
 }
 
 export const LIBRARY_DEFAULTS: LibraryUrlState = {
@@ -42,7 +43,7 @@ export const LIBRARY_DEFAULTS: LibraryUrlState = {
   album: '',
   playlist: '',
   year: '',
-  view: 'list',
+  view: '',
 }
 
 const KEYS = ['q', 'sort', 'dir', 'page', 'size', 'artist', 'album', 'playlist', 'year', 'view'] as const
@@ -63,7 +64,7 @@ export function parseLibrarySearch(sp: URLSearchParams): LibraryUrlState {
     album: sp.get('album') ?? '',
     playlist: sp.get('playlist') ?? '',
     year: sp.get('year') ?? '',
-    view: view === 'grid' ? 'grid' : 'list',
+    view: view === 'grid' || view === 'list' ? view : '',
   }
 }
 

@@ -9,6 +9,8 @@ import { useQuery } from '@tanstack/react-query'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { api, type Album, type Artist } from '@/services/api'
 import { albumPath } from './AlbumView'
+import { isViewMode, ViewToggle, type ViewMode } from './ui/ViewToggle'
+import { useLocalStorageState } from '@/utils/useLocalStorageState'
 
 export function LibraryTabs() {
   const tabs = [
@@ -28,6 +30,39 @@ export function LibraryTabs() {
           {t.label}
         </NavLink>
       ))}
+    </div>
+  )
+}
+
+/** Small cover for list rows; falls back to a dot when there is none or it fails. */
+function AlbumThumb({ album }: { album: Album }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="cover">
+      {album.cover && !failed ? (
+        <img
+          src={`/api/library/cover?path=${encodeURIComponent(album.cover)}`}
+          alt=""
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className="cover-placeholder">●</span>
+      )}
+    </div>
+  )
+}
+
+function AlbumRow({ album, onClick }: { album: Album; onClick: () => void }) {
+  return (
+    <div className="browse-row" onClick={onClick}>
+      <AlbumThumb album={album} />
+      <div className="name" title={album.name}>{album.name || '(no album)'}</div>
+      <div className="muted browse-row-artist" title={album.artist}>{album.artist || 'unknown artist'}</div>
+      <div className="muted numeric">{album.year || ''}</div>
+      <div className="muted numeric">
+        {album.track_count} track{album.track_count !== 1 ? 's' : ''}
+      </div>
     </div>
   )
 }
@@ -62,6 +97,7 @@ function AlbumTile({ album, onClick }: { album: Album; onClick: () => void }) {
 export function AlbumsBrowser() {
   const navigate = useNavigate()
   const [filter, setFilter] = useState('')
+  const [view, setView] = useLocalStorageState<ViewMode>('albumsView', 'grid', isViewMode)
   const { data, isLoading, error } = useQuery({ queryKey: ['albums'], queryFn: api.getAlbums })
   const albums = useMemo(() => {
     const f = filter.trim().toLowerCase()
@@ -77,13 +113,18 @@ export function AlbumsBrowser() {
         <div className="page-actions">
           <LibraryTabs />
           <input placeholder="filter albums" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <ViewToggle value={view} onChange={setView} />
         </div>
       </div>
       {error ? <div className="muted">failed to load albums: {String(error)}</div> : null}
-      <div className="playlists-grid">
-        {albums.map((a) => (
-          <AlbumTile key={a.id} album={a} onClick={() => navigate(albumPath(a.artist, a.name))} />
-        ))}
+      <div className={view === 'grid' ? 'playlists-grid' : 'browse-rows'}>
+        {albums.map((a) =>
+          view === 'grid' ? (
+            <AlbumTile key={a.id} album={a} onClick={() => navigate(albumPath(a.artist, a.name))} />
+          ) : (
+            <AlbumRow key={a.id} album={a} onClick={() => navigate(albumPath(a.artist, a.name))} />
+          )
+        )}
       </div>
       {!isLoading && albums.length === 0 && (
         <div className="muted" style={{ textAlign: 'center', padding: 24 }}>no albums found.</div>
@@ -92,9 +133,14 @@ export function AlbumsBrowser() {
   )
 }
 
+const artistPath = (name: string) => `/artist/${encodeURIComponent(name)}`
+const artistCounts = (a: Artist) =>
+  `${a.album_count} album${a.album_count !== 1 ? 's' : ''} · ${a.track_count} track${a.track_count !== 1 ? 's' : ''}`
+
 export function ArtistsBrowser() {
   const navigate = useNavigate()
   const [filter, setFilter] = useState('')
+  const [view, setView] = useLocalStorageState<ViewMode>('artistsView', 'list', isViewMode)
   const { data, isLoading, error } = useQuery({ queryKey: ['artists'], queryFn: api.getArtists })
   const artists = useMemo(() => {
     const f = filter.trim().toLowerCase()
@@ -110,27 +156,35 @@ export function ArtistsBrowser() {
         <div className="page-actions">
           <LibraryTabs />
           <input placeholder="filter artists" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <ViewToggle value={view} onChange={setView} />
         </div>
       </div>
       {error ? <div className="muted">failed to load artists: {String(error)}</div> : null}
-      <div className="card">
-        {artists.map((a) => (
-          <div
-            key={a.name}
-            className="artist-row"
-            onClick={() => navigate(`/artist/${encodeURIComponent(a.name)}`)}
-          >
-            <span className="artist-name">{a.name}</span>
-            <span className="muted">
-              {a.album_count} album{a.album_count !== 1 ? 's' : ''} · {a.track_count} track
-              {a.track_count !== 1 ? 's' : ''}
-            </span>
-          </div>
-        ))}
-        {!isLoading && artists.length === 0 && (
-          <div className="muted" style={{ textAlign: 'center', padding: 24 }}>no artists found.</div>
-        )}
-      </div>
+      {view === 'list' ? (
+        <div className="card">
+          {artists.map((a) => (
+            <div key={a.name} className="artist-row" onClick={() => navigate(artistPath(a.name))}>
+              <span className="artist-name">{a.name}</span>
+              <span className="muted">{artistCounts(a)}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="playlists-grid">
+          {artists.map((a) => (
+            <div key={a.name} className="playlist-card" onClick={() => navigate(artistPath(a.name))}>
+              <div className="cover">
+                <span className="cover-placeholder">{(a.name.trim()[0] || '?').toUpperCase()}</span>
+              </div>
+              <div className="name" title={a.name}>{a.name}</div>
+              <div className="meta">{artistCounts(a)}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {!isLoading && artists.length === 0 && (
+        <div className="muted" style={{ textAlign: 'center', padding: 24 }}>no artists found.</div>
+      )}
     </div>
   )
 }

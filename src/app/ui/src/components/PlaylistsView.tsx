@@ -8,10 +8,9 @@ import { useQuery } from '@tanstack/react-query'
 import { api, playlistDisplayName, type Playlist } from '@/services/api'
 import { useLocalStorageState } from '@/utils/useLocalStorageState'
 import { filterPlaylists, isBlankQuery } from '@/utils/playlistFilter'
-import { LayoutGrid, List } from 'lucide-react'
+import { ViewToggle } from './ui/ViewToggle'
 import { PlaylistCard } from './PlaylistCard'
 import { PlaylistRow } from './PlaylistRow'
-import { Icon } from './ui/Icon'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface PlaylistsViewProps {
@@ -29,7 +28,6 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
     'cards',
     (v): v is 'cards' | 'list' => v === 'cards' || v === 'list'
   )
-  const toggleLayout = () => setLayout((l) => (l === 'cards' ? 'list' : 'cards'))
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['playlists'],
@@ -109,14 +107,11 @@ export function PlaylistsView({ onSelectPlaylist, toastError, confirm }: Playlis
             onChange={(e) => setFilter(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Escape') setFilter('') }}
           />
-          <button
-            className="btn small secondary"
-            onClick={toggleLayout}
-            title={`Switch to ${layout === 'cards' ? 'list' : 'cards'} view`}
-          >
-            <Icon as={layout === 'cards' ? List : LayoutGrid} size={13} />
-            {layout === 'cards' ? 'list' : 'cards'}
-          </button>
+          <ViewToggle
+            value={layout === 'cards' ? 'grid' : 'list'}
+            onChange={(v) => setLayout(v === 'grid' ? 'cards' : 'list')}
+            gridLabel="cards"
+          />
           <button className="btn secondary" onClick={() => refetch()}>
             refresh
           </button>

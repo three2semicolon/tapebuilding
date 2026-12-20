@@ -1436,3 +1436,14 @@ button.player-bar-title { display: block; }
   gap: 10px;
   padding: 10px 8px;
 }
+
+/* Albums list view (U-9): cover, name, artist, year, tracks */
+.browse-rows { display: flex; flex-direction: column; margin-bottom: 16px; }
+.browse-row {
+  display: grid; grid-template-columns: 44px 1fr 1fr 56px 90px; gap: 12px;
+  align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--container-light); cursor: pointer;
+}
+.browse-row:hover { background: var(--container-light); }
+.browse-row .cover { width: 40px; height: 40px; margin: 0; border: 2px solid var(--outline); border-radius: 3px; overflow: hidden; }
+.browse-row .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.browse-row .name, .browse-row-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

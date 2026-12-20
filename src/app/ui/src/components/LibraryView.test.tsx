@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { LibraryView } from './LibraryView'
 import { api } from '@/services/api'
+import { usePlayerStore } from '@/store/usePlayerStore'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -246,5 +247,74 @@ describe('LibraryView year', () => {
     await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('year=1994'), { timeout: 2000 })
     expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ year: '1994', offset: 0 }))
     expect(screen.getByText('Year')).toBeInTheDocument()
+  })
+})
+
+describe('LibraryView play all', () => {
+  const mk = (i: number) => ({
+    path: `/c/${i}.mp3`, crate_rel: `albums/${i}.mp3`, artist: 'A', albumartist: 'A', album: 'One',
+    title: `t${i}`, track: i, disc: 1, year: 1994, length: 60, url: `/files/${i}.mp3`,
+  })
+
+  beforeEach(() => {
+    usePlayerStore.setState({ queue: [], track: null, currentIndex: null, isPlaying: false })
+    vi.spyOn(api, 'listPlaylists').mockResolvedValue({ playlists: [] } as never)
+    // 5 matching tracks; honours offset/limit like the real endpoint
+    vi.spyOn(api, 'getLibrary').mockImplementation(async (p) => {
+      const all = Array.from({ length: 5 }, (_, i) => mk(i))
+      const off = p?.offset ?? 0
+      return { total: 5, rows: all.slice(off, off + (p?.limit ?? 50)), archive_path: '', scanning: false }
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('queues every matching track, not just the page, and starts playing', async () => {
+    const user = userEvent.setup()
+    renderAt('/library?q=foo&size=50&sort=album')
+    const btn = await screen.findByRole('button', { name: /play all \(5\)/ })
+    await waitFor(() => expect(btn).toBeEnabled())
+    await user.click(btn)
+    await waitFor(() => expect(usePlayerStore.getState().queue).toHaveLength(5))
+    const s = usePlayerStore.getState()
+    expect(s.isPlaying).toBe(true)
+    expect(s.currentIndex).toBe(0)
+    expect(s.queue.map((t) => t.title)).toEqual(['t0', 't1', 't2', 't3', 't4'])
+    // the walk carried the search and sort, from offset 0 with the big chunk
+    expect(api.getLibrary).toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'foo', sort: 'album', offset: 0, limit: 2000 })
+    )
+  })
+
+  it('is disabled when nothing matches', async () => {
+    vi.spyOn(api, 'getLibrary').mockResolvedValue({ total: 0, rows: [], archive_path: '', scanning: false })
+    renderAt('/library')
+    expect(await screen.findByRole('button', { name: /play all \(0\)/ })).toBeDisabled()
+  })
+})
+
+describe('LibraryView list/grid choice', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.spyOn(api, 'listPlaylists').mockResolvedValue({ playlists: [] } as never)
+    vi.spyOn(api, 'getLibrary').mockResolvedValue({ total: 0, rows: [], archive_path: '', scanning: false })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('the toggle writes the URL and is remembered for next time', async () => {
+    const user = userEvent.setup()
+    const first = renderAt('/library')
+    await user.click(await screen.findByRole('button', { name: 'grid' }))
+    expect(screen.getByTestId('search')).toHaveTextContent('view=grid')
+    expect(localStorage.getItem('libraryView')).toContain('grid')
+    first.unmount()
+
+    renderAt('/library') // no view in the URL: the remembered one applies
+    expect(await screen.findByRole('button', { name: 'list' })).toBeInTheDocument()
+  })
+
+  it('a view in the URL wins over the remembered one', async () => {
+    localStorage.setItem('libraryView', JSON.stringify('grid'))
+    renderAt('/library?view=list')
+    expect(await screen.findByRole('button', { name: 'grid' })).toBeInTheDocument()
   })
 })

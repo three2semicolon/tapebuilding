@@ -18,8 +18,11 @@ import { albumPath } from './AlbumView'
 import { playRows } from '@/store/playback'
 import { SyncPreviewPanel } from './SyncPreviewPanel'
 import { Icon } from './ui/Icon'
-import { LayoutGrid, List, SortAsc, SortDesc, RefreshCw } from 'lucide-react'
+import { isViewMode, ViewToggle, type ViewMode } from './ui/ViewToggle'
+import { useLocalStorageState } from '@/utils/useLocalStorageState'
+import { SortAsc, SortDesc, RefreshCw, Play } from 'lucide-react'
 import { usePlayerStore } from '@/store/usePlayerStore'
+import { fetchAllLibraryRows } from '@/utils/fetchAllRows'
 import { buildLibrarySearch, useLibraryUrlState } from '@/utils/useLibraryUrlState'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 import {
@@ -70,7 +73,9 @@ export function LibraryView({
   const committedAlbum = inRouteMode ? routeAlbum : url.album
   const committedPlaylist = url.playlist
   const committedYear = url.year
-  const viewMode = url.view
+  // a view in the URL (a shared link, back/forward) wins over the remembered choice
+  const [savedView, setSavedView] = useLocalStorageState<ViewMode>('libraryView', 'list', isViewMode)
+  const viewMode: ViewMode = url.view || savedView
   const params: LibraryParams = {
     sort: url.sort,
     dir: url.dir,
@@ -270,6 +275,40 @@ export function LibraryView({
     setPlaylistContext(null)
   }
 
+  // Play everything the current search matches, not just this page: fetch every
+  // matching row (same query, filters and sort) and replace the queue with it.
+  const [playAllProgress, setPlayAllProgress] = useState<{ loaded: number; total: number } | null>(null)
+  const handlePlayAll = async () => {
+    if (playAllProgress) return
+    setPlayAllProgress({ loaded: 0, total })
+    try {
+      const rows = await fetchAllLibraryRows(
+        {
+          q: committedQuery || undefined,
+          artist: committedArtist || undefined,
+          album: committedAlbum || undefined,
+          playlist: committedPlaylist || undefined,
+          year: committedYear || undefined,
+          minPlaylists: 1,
+          sort: params.sort,
+          dir: params.dir,
+        },
+        { onProgress: (loaded, t) => setPlayAllProgress({ loaded, total: t }) }
+      )
+      const first = rows.find((r) => r.crate_rel)
+      if (!first) {
+        toastError?.('Nothing playable matches this search.')
+        return
+      }
+      playRows(rows, first)
+      showToast?.(`Playing ${rows.length} track${rows.length !== 1 ? 's' : ''}`, { type: 'success' })
+    } catch (err) {
+      toastError?.(`Couldn't load the tracks to play: ${err}`)
+    } finally {
+      setPlayAllProgress(null)
+    }
+  }
+
   const handleCopy = () => {
     const trackList = tracks.filter((t) => selectedPaths.has(t.path))
     setClipboard(
@@ -466,17 +505,27 @@ export function LibraryView({
               </button>
             </>
           )}
+          <button
+            className="btn small"
+            onClick={handlePlayAll}
+            disabled={total === 0 || playAllProgress !== null}
+            title={`Replace the queue with all ${total} matching tracks, in the current sort order`}
+          >
+            <Icon as={Play} size={12} />
+            {playAllProgress
+              ? `loading ${playAllProgress.loaded}/${playAllProgress.total}`
+              : `play all (${total})`}
+          </button>
           <button className="btn secondary" onClick={() => api.rescanLibrary()}>
             rescan
           </button>
-          <button
-            className="btn small secondary"
-            onClick={() => update({ view: viewMode === 'list' ? 'grid' : 'list' }, { replace: true })}
-            title={`Switch to ${viewMode === 'list' ? 'grid' : 'list'} view`}
-          >
-            <Icon as={viewMode === 'list' ? LayoutGrid : List} size={13} />
-            {viewMode === 'list' ? 'grid' : 'list'}
-          </button>
+          <ViewToggle
+            value={viewMode}
+            onChange={(v) => {
+              setSavedView(v)
+              update({ view: v }, { replace: true })
+            }}
+          />
           <div className="sort-controls">
             <label htmlFor="f-sort" style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--outline-soft)', marginRight: 6 }}>
               sort
