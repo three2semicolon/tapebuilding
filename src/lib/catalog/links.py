@@ -219,6 +219,32 @@ def add_reject_link(key, path, links_file=None):
     return k
 
 
+def repoint_links(moves, links_file=None):
+    """re-point links whose stored path is a key of `moves` at the mapped
+    crate-relative path (e.g. a duplicate was quarantined and its links should
+    follow the surviving copy). `moves` is {old_rel: new_rel}, both
+    crate-relative with forward slashes. none/reject entries and rejected
+    paths are left alone. returns how many links changed."""
+    if not moves:
+        return 0
+    wanted = {os.path.normcase(k): v for k, v in moves.items()}
+    changed = 0
+    with _links_lock:
+        links = load_links(links_file)
+        for link in links.values():
+            if not isinstance(link, dict) or not link.get('path'):
+                continue
+            new = wanted.get(os.path.normcase(link['path']))
+            if new is None:
+                continue
+            link['path'] = new
+            link['basename'] = new.rsplit('/', 1)[-1]
+            changed += 1
+        if changed:
+            save_links(links, links_file)
+    return changed
+
+
 def _ascii_key(s):
     """ASCII-only lowercase key for tolerant path comparison.
 

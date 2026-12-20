@@ -157,4 +157,51 @@ describe('player', () => {
     act(() => usePlayerStore.getState().previous())
     expect(usePlayerStore.getState().currentIndex).toBe(seen[2])
   })
+  it('stops after 3 consecutive load errors instead of draining the queue', () => {
+    const onErr = vi.fn()
+    render(
+      <PlayerProvider onPlaybackError={onErr}>
+        <PlayerBar onOpenQueue={() => {}} />
+      </PlayerProvider>
+    )
+    const audio = document.querySelector('audio') as HTMLAudioElement
+    Object.defineProperty(audio, 'play', { value: vi.fn().mockResolvedValue(undefined), configurable: true })
+    Object.defineProperty(audio, 'pause', { value: vi.fn(), configurable: true })
+    Object.defineProperty(audio, 'load', { value: vi.fn(), configurable: true })
+
+    act(() => usePlayerStore.getState().playQueue([t(1), t(2), t(3), t(4), t(5)], 0))
+    act(() => { audio.dispatchEvent(new Event('error')) })
+    act(() => { audio.dispatchEvent(new Event('error')) })
+    // two errors skip ahead...
+    expect(usePlayerStore.getState().currentIndex).toBe(2)
+    expect(onErr).not.toHaveBeenCalled()
+    act(() => { audio.dispatchEvent(new Event('error')) })
+    // ...the third stops where it is and tells the user
+    expect(usePlayerStore.getState().currentIndex).toBe(2)
+    expect(usePlayerStore.getState().isPlaying).toBe(false)
+    expect(onErr).toHaveBeenCalledTimes(1)
+    expect(onErr.mock.calls[0][0]).toContain("Couldn't play")
+  })
+
+  it('a successful load resets the error streak', () => {
+    const onErr = vi.fn()
+    render(
+      <PlayerProvider onPlaybackError={onErr}>
+        <PlayerBar onOpenQueue={() => {}} />
+      </PlayerProvider>
+    )
+    const audio = document.querySelector('audio') as HTMLAudioElement
+    Object.defineProperty(audio, 'play', { value: vi.fn().mockResolvedValue(undefined), configurable: true })
+    Object.defineProperty(audio, 'pause', { value: vi.fn(), configurable: true })
+    Object.defineProperty(audio, 'load', { value: vi.fn(), configurable: true })
+
+    act(() => usePlayerStore.getState().playQueue([t(1), t(2), t(3), t(4), t(5), t(6)], 0))
+    act(() => { audio.dispatchEvent(new Event('error')) })
+    act(() => { audio.dispatchEvent(new Event('error')) })
+    act(() => { audio.dispatchEvent(new Event('loadeddata')) })
+    act(() => { audio.dispatchEvent(new Event('error')) })
+    act(() => { audio.dispatchEvent(new Event('error')) })
+    expect(onErr).not.toHaveBeenCalled()
+    expect(usePlayerStore.getState().currentIndex).toBe(4)
+  })
 })

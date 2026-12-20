@@ -7,15 +7,17 @@ error reporting so a rescan never leaves the library looking empty mid-flight.
 """
 from collections import defaultdict
 from fastapi import APIRouter
+from pydantic import BaseModel
 from fastapi.responses import JSONResponse, Response
 from urllib.parse import quote, unquote
 
 import os
 
-from app.services.guard import confine, resolve_in
+from app.services.dedupe import DedupeError, resolve_group, undo_dedupe
+from app.services.guard import confine, resolve_in, resolve_track_in
 from app.services.journaled import journaled_move, journaled_tag
 from app.services.library_index import default_index as _lib_index
-from app.services.membership import build_index
+from app.services.membership import build_index, invalidate_index as invalidate_membership
 from lib.paths import archive_path, path_key, strict_crate_root
 from lib.tags import find_duplicates, read_cover, read_tags
 from lib.text import group_key
@@ -226,17 +228,14 @@ def library_album(id: str):
 
 # ---------------------------------------------------------------- duplicates
 
-@router.get("/api/library/duplicates")
-def library_duplicates():
-    """groups of near-duplicate tracks (same artist + title + disc, length within
-    about 2 seconds). Powered by ``lib.tags.find_duplicates`` over the crate index.
-    Review-only: no files are deleted or moved from here."""
+def _duplicate_file_groups():
+    """raw duplicate groups (lists of file dicts) from the in-memory index, or
+    (None, error) when the index failed to load."""
     status = _lib_index.status()
     if status["error"]:
-        return {"groups": [], "error": status["error"]}
+        return None, status["error"]
     if status["state"] == "idle":
         _lib_index.load()
-        status = _lib_index.status()
 
     rows, _, _, _ = _lib_index._snapshot()
     root = archive_path()
@@ -259,8 +258,17 @@ def library_duplicates():
             "album": r.get("album", "") or "",
             "track": r.get("track", 0) or 0,
         })
+    return find_duplicates(files), None
 
-    groups = find_duplicates(files)
+
+@router.get("/api/library/duplicates")
+def library_duplicates():
+    """groups of near-duplicate tracks (same artist + title + disc, length within
+    about 2 seconds). Powered by ``lib.tags.find_duplicates`` over the crate index.
+    Listing is read-only; POST /api/library/duplicates/resolve acts on a group."""
+    groups, error = _duplicate_file_groups()
+    if error:
+        return {"groups": [], "error": error}
     out = []
     for g in groups:
         if not g:
@@ -284,6 +292,63 @@ def library_duplicates():
         out.append({"key": key, "tracks": tracks})
     out.sort(key=lambda g: g["key"])
     return {"groups": out}
+
+
+class DuplicateResolveBody(BaseModel):
+    keep: str
+    remove: list[str]
+
+
+@router.post("/api/library/duplicates/resolve")
+def library_duplicates_resolve(body: DuplicateResolveBody):
+    """keep one copy of a duplicate group: quarantine the others to
+    <crate>/duplicates/ (journaled as ``app-dedupe``, undoable) and re-point
+    local playlist entries and manual links at the keeper.
+
+    ``keep`` / ``remove`` are crate-relative (or absolute inside the crate)."""
+    try:
+        root = strict_crate_root()
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+    keep = resolve_track_in(root, body.keep)
+    if keep is None:
+        return JSONResponse({"error": f"not found in the crate: {body.keep}"}, status_code=404)
+    remove = []
+    for r in body.remove:
+        p = resolve_track_in(root, r)
+        if p is None:
+            return JSONResponse({"error": f"not found in the crate: {r}"}, status_code=404)
+        remove.append(p)
+
+    groups, error = _duplicate_file_groups()
+    if error:
+        return JSONResponse({"error": error}, status_code=500)
+    try:
+        return resolve_group(root, keep, remove, groups or [], _lib_index, invalidate_membership)
+    except DedupeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=exc.status)
+
+
+class DuplicateUndoBody(BaseModel):
+    run: str
+
+
+@router.post("/api/library/duplicates/undo")
+def library_duplicates_undo(body: DuplicateUndoBody):
+    """put back the files quarantined by one ``app-dedupe`` run."""
+    try:
+        root = strict_crate_root()
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    try:
+        result = undo_dedupe(root, body.run)
+    except DedupeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=exc.status)
+    # files are back in the crate: reload the index so they show up again
+    _lib_index.load()
+    invalidate_membership()
+    return {"ok": result.get("blocked", 0) == 0, **result}
 
 
 @router.post("/api/library/rescan")

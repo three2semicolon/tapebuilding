@@ -109,12 +109,12 @@ function rowKey(track: TrackRow): string {
 
 /** Crate-relative path of a track, for matching against `playingCrateRel`. */
 function crateRelOf(track: TrackRow): string | null {
-  return 'rel' in track ? track.rel ?? track.path ?? null : track.crate_rel ?? track.path ?? null
+  return track.crate_rel || null
 }
 
 /** Crate-relative path usable for cover-art URLs (never an absolute path). */
 function coverRelOf(track: TrackRow): string | null {
-  return 'rel' in track ? track.rel ?? null : track.crate_rel ?? null
+  return track.crate_rel || null
 }
 
 export function TrackTable({

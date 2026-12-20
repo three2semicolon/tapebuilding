@@ -154,6 +154,17 @@ class LibraryIndex:
         result = [{k: v for k, v in r.items() if not k.startswith("_")} for r in page]
         return {"total": total, "rows": result}
 
+    def remove(self, path):
+        """drop a track from the in-memory index (its file left the crate,
+        e.g. quarantined to duplicates/). returns True if it was there."""
+        pk = path_key(path)
+        with self._lock:
+            entry = self._by_path.pop(pk, None)
+            if entry is None:
+                return False
+            self._rows = [r for r in self._rows if r.get("_path_key") != pk]
+            return True
+
     def by_path(self, path):
         """return the entry dict for a crate path, or None."""
         _, by_path, _, _ = self._snapshot()

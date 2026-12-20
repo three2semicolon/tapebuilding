@@ -33,6 +33,7 @@ from lib.paths import (
     path_key,
     playlists_path,
     strict_crate_root,
+    to_rel,
 )
 from lib.tags import read_tags
 from lib.catalog.indexer import get_index
@@ -386,6 +387,19 @@ def _ensure_index_loaded():
         _lib_index.load()
 
 
+def _crate_rel_for_entry(entry):
+    """crate-relative path of an on-disk entry, or "" when the file is missing
+    or outside the crate (or ARCHIVE_PATH is unset)."""
+    p = entry.get("path")
+    if not p or not entry.get("exists", False):
+        return ""
+    try:
+        root = strict_crate_root()
+    except ValueError:
+        return ""
+    return to_rel(p, root) or ""
+
+
 def _entry_with_index(entry):
     """Join a read_entries() entry with crate-index metadata, falling back to
     the #EXTINF data when the file isn't in the index."""
@@ -400,6 +414,10 @@ def _entry_with_index(entry):
         "exists": entry.get("exists", False),
         "local": bool(entry.get("local")),
         "extinf": entry.get("extinf"),
+        # crate-relative, '/'-separated: what /files/ and /api/library/cover
+        # want. ``rel`` is playlist-relative (../singles/x.mp3) and must never
+        # be used for those URLs.
+        "crate_rel": _crate_rel_for_entry(entry),
     }
     p = entry.get("path")
     if p:
@@ -806,7 +824,11 @@ def playlist_ops(name: str, body: OpsRequest):
     Response: {etag, ops:[...applied with results...]}
 
     For `move`, `to` (alias `at`) is the final index of the first moved item
-    in the resulting list, after the moved items are popped.
+    in the resulting list, after the moved items are popped. Both `ids` and
+    `to` index the FULL file list, ghosts included (the `id` that
+    GET /api/playlists/{name} puts on each entry). A position in the
+    ghost-less `entries` array is not a valid `to`: use the `id` of the entry
+    that was dropped on (see ui/src/utils/reorder.ts).
     """
     pl_dir = playlists_path()
     path = confine(pl_dir, name)

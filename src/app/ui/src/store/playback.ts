@@ -8,9 +8,11 @@ import { usePlayerStore, type PlayerTrack } from './usePlayerStore'
 
 export type PlayableRow = LibraryRow | PlaylistEntry
 
-/** Crate-relative path used for /files/ URLs and now-playing highlighting. */
+/** Crate-relative path used for /files/ URLs and now-playing highlighting.
+ *  Playlist entries also carry `rel` (playlist-relative) and `path` (absolute);
+ *  neither is valid for /files/, so only `crate_rel` is used. */
 function relOf(row: PlayableRow): string | null {
-  return 'rel' in row ? row.rel || row.path || null : row.crate_rel || row.path || null
+  return row.crate_rel || null
 }
 
 export function toPlayerTrack(row: PlayableRow): PlayerTrack | null {

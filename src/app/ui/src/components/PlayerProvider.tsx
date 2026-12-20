@@ -33,12 +33,23 @@ function crateRelToUrl(crateRel: string): string {
   return crateRel.split('/').map(encodeURIComponent).join('/')
 }
 
-export function PlayerProvider({ children }: { children: ReactNode }) {
+/** After this many load errors in a row the player stops instead of draining the queue. */
+export const MAX_CONSECUTIVE_ERRORS = 3
+
+export function PlayerProvider({
+  children,
+  onPlaybackError,
+}: {
+  children: ReactNode
+  /** Called when playback stops after repeated load errors. */
+  onPlaybackError?: (message: string) => void
+}) {
   // Held in state (not just a ref) so context consumers re-render once the
   // element mounts and can attach their own listeners (progress bar).
   const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null)
   const loadedSrcRef = useRef<string | null>(null)
   const playLoggedRef = useRef(false)
+  const errorStreakRef = useRef(0)
   const {
     track,
     isPlaying,
@@ -131,10 +142,26 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     next({ auto: true })
   }, [track, next, audioEl])
 
+  const handleLoaded = useCallback(() => {
+    errorStreakRef.current = 0
+  }, [])
+
   const handleError = useCallback(() => {
-    // Skip on error: advance to the next track
+    // Clearing the source fires an error event too; that isn't a failed track.
+    if (!audioEl?.getAttribute('src')) return
+    errorStreakRef.current += 1
+    if (errorStreakRef.current >= MAX_CONSECUTIVE_ERRORS) {
+      // Several tracks in a row won't load: stop instead of skipping through
+      // the whole queue.
+      errorStreakRef.current = 0
+      setPlaying(false)
+      const label = track ? [track.artist, track.title].filter(Boolean).join(' - ') : ''
+      onPlaybackError?.(`Couldn't play ${label || 'this track'}`)
+      return
+    }
+    // Otherwise skip on error: advance to the next track
     next()
-  }, [next])
+  }, [audioEl, track, next, setPlaying, onPlaybackError])
 
   const handlePlay = useCallback(() => {
     setPlaying(true)
@@ -155,18 +182,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const el = audioEl
     if (!el) return
     el.addEventListener('loadedmetadata', handleLoadedMetadata)
+    el.addEventListener('loadeddata', handleLoaded)
     el.addEventListener('ended', handleEnded)
     el.addEventListener('error', handleError)
     el.addEventListener('play', handlePlay)
     el.addEventListener('pause', handlePause)
     return () => {
       el.removeEventListener('loadedmetadata', handleLoadedMetadata)
+      el.removeEventListener('loadeddata', handleLoaded)
       el.removeEventListener('ended', handleEnded)
       el.removeEventListener('error', handleError)
       el.removeEventListener('play', handlePlay)
       el.removeEventListener('pause', handlePause)
     }
-  }, [audioEl, handleLoadedMetadata, handleEnded, handleError, handlePlay, handlePause])
+  }, [audioEl, handleLoadedMetadata, handleLoaded, handleEnded, handleError, handlePlay, handlePause])
 
   const ctxValue = useMemo(() => ({ audio: audioEl, setAudio: setAudioEl }), [audioEl])
 

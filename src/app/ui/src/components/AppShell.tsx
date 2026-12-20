@@ -75,7 +75,7 @@ export function AppShell({ className }: AppShellProps) {
   }
 
   return (
-    <PlayerProvider>
+    <PlayerProvider onPlaybackError={(msg) => error?.(msg)}>
         <div className={`shell ${className ?? ''}`}>
           <Sidebar
             playlists={playlists}

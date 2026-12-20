@@ -20,6 +20,7 @@ import { CoverImage } from './CoverImage'
 import { SourceBadge } from './ui/SourceBadge'
 import { TrackMenu } from './TrackMenu'
 import { playRows, shuffleRows } from '@/store/playback'
+import { moveInDisplay, moveOpForDrop } from '@/utils/reorder'
 import { Play, Shuffle } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { albumPath } from './AlbumView'
@@ -169,39 +170,49 @@ export function PlaylistDetailView({
     showUndoToast(name, `Removed ${ids.length} track(s)`)
   }, [selectedEntryPaths, applyOps, handleClearSelection, showUndoToast, name])
 
+  const reorderInFlightRef = useRef(false)
+
   const handleReorder = useCallback(
     async (fromIndex: number, toIndex: number) => {
       if (!playlist) return
-      const movingId = playlist.entries[fromIndex].id
-      if (movingId == null) return
+      // `id`s are file indices and change after every write; wait for the
+      // previous move to land and the list to refetch before accepting another.
+      if (reorderInFlightRef.current) return
+
+      // The table lists only on-disk entries, but the move op works on the
+      // full file list (ghosts included): translate the drop position into a
+      // file index instead of sending the display position.
+      const op = moveOpForDrop(playlist.entries, fromIndex, toIndex)
+      if (!op) return
 
       // Optimistic update: move the entry in the query cache immediately.
       const previous = queryClient.getQueryData<PlaylistDetail>(['playlist', name])
       if (!previous) return
 
-      const nextEntries = [...previous.entries]
-      const [moved] = nextEntries.splice(fromIndex, 1)
-      nextEntries.splice(toIndex, 0, moved)
-
       queryClient.setQueryData<PlaylistDetail>(['playlist', name], {
         ...previous,
-        entries: nextEntries,
+        entries: moveInDisplay(previous.entries, fromIndex, toIndex),
       })
 
+      reorderInFlightRef.current = true
       try {
-        await api.applyOps(name, [{ op: 'move', ids: [movingId], to: toIndex }], etagRef.current ?? undefined)
+        await api.applyOps(name, [{ op: 'move', ids: op.ids, to: op.to }], etagRef.current ?? undefined)
         etagRef.current = undefined // force refetch to get fresh etag
-        queryClient.invalidateQueries({ queryKey: ['playlist', name] })
-        queryClient.invalidateQueries({ queryKey: ['playlists'] })
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['playlist', name] }),
+          queryClient.invalidateQueries({ queryKey: ['playlists'] }),
+        ])
         showUndoToast(name, 'Reordered tracks')
       } catch (err) {
         // Rollback optimistic update on conflict or any failure.
         queryClient.setQueryData<PlaylistDetail>(['playlist', name], previous)
         toastError?.(`Failed to reorder: ${err}`)
+      } finally {
+        reorderInFlightRef.current = false
       }
       handleClearSelection()
     },
-    [playlist, name, queryClient, toastError, handleClearSelection]
+    [playlist, name, queryClient, toastError, handleClearSelection, showUndoToast]
   )
 
   const handleMoveToTop = useCallback(async () => {
@@ -488,7 +499,7 @@ export function PlaylistDetailView({
     try {
       const res = await api.getLibrary({ album, limit: 1000 })
       const match = res.rows.find(
-        (r) => (r.path && r.path === track.path) || (r.crate_rel && r.crate_rel === track.rel)
+        (r) => (r.path && r.path === track.path) || (r.crate_rel && r.crate_rel === track.crate_rel)
       )
       if (match) albumArtist = (match.albumartist || match.artist || '').trim()
     } catch {

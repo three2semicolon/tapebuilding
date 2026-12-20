@@ -956,3 +956,94 @@ def test_ops_add_rejects_absolute_path_outside_crate(client, monkeypatch, tmp_pa
     (crate / "t.m3u8").write_text("#EXTM3U\n", encoding="utf-8")
     resp = client("POST", "/api/playlists/t.m3u8/ops", json={"ops": [{"op": "add", "paths": [str(outside)]}]})
     assert resp.json()["ops"][0]["added"] == 0
+
+
+# ---------------------------------------------------------------- crate_rel on entries (U-1)
+
+
+def test_entries_carry_crate_rel_when_playlist_folder_is_outside_crate(client, monkeypatch, tmp_path):
+    crate = tmp_path / "crate"
+    pls = tmp_path / "playlists"
+    (crate / "singles").mkdir(parents=True)
+    pls.mkdir()
+    (crate / "singles" / "x.mp3").write_bytes(b"fake audio")
+    monkeypatch.setenv("ARCHIVE_PATH", str(crate))
+    monkeypatch.setenv("PLAYLISTS_PATH", str(pls))
+
+    name = "mix.m3u8"
+    (pls / name).write_text(
+        "#EXTM3U\n"
+        "#EXTINF:100,A - Here\n../crate/singles/x.mp3\n"
+        "#EXTINF:100,B - Gone\n../crate/singles/gone.mp3\n",
+        encoding="utf-8",
+    )
+
+    j = client("GET", f"/api/playlists/{name}").json()
+    assert len(j["entries"]) == 1
+    entry = j["entries"][0]
+    # `rel` stays playlist-relative; `crate_rel` is what /files/ wants
+    assert entry["rel"] == "../crate/singles/x.mp3"
+    assert entry["crate_rel"] == "singles/x.mp3"
+    # a missing file has nothing to play
+    assert len(j["ghosts"]) == 1
+    assert j["ghosts"][0]["crate_rel"] == ""
+
+
+# ---------------------------------------------------------------- move with ghost rows (U-2)
+#
+# Repro (read from code, then pinned here): a playlist file holds
+#   t0, GHOST, t2, GHOST, t4, t5
+# but GET returns `entries` = [t0, t2, t4, t5] (ghosts split out), each with
+# its index in the FULL file as `id` (0, 2, 4, 5). The UI used to send
+# `to = <position in entries>`, which the op reads as a position in the full
+# list, so with a ghost above the target the track landed too early.
+
+
+def _make_ghosted_playlist(tmp_path, name="g.m3u8"):
+    (tmp_path / "albums").mkdir(exist_ok=True)
+    lines = []
+    for i, ghost in enumerate([False, True, False, True, False, False]):
+        if not ghost:
+            (tmp_path / "albums" / f"t{i}.mp3").write_bytes(b"fake audio")
+        lines.append(f"#EXTINF:100,A{i} - {'G' if ghost else 'T'}{i}\nalbums/t{i}.mp3\n")
+    (tmp_path / name).write_text("#EXTM3U\n" + "".join(lines), encoding="utf-8")
+    return name
+
+
+def test_ids_are_full_file_indices_with_ghosts(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    name = _make_ghosted_playlist(tmp_path)
+    j = client("GET", f"/api/playlists/{name}").json()
+    assert [(e["title"], e["id"]) for e in j["entries"]] == [("T0", 0), ("T2", 2), ("T4", 4), ("T5", 5)]
+    assert [(g["title"], g["id"]) for g in j["ghosts"]] == [("G1", 1), ("G3", 3)]
+
+
+@pytest.mark.parametrize("from_pos,to_pos", [(f, t) for f in range(4) for t in range(4) if f != t])
+def test_ops_move_with_ghost_rows_lands_where_dropped(client, monkeypatch, tmp_path, from_pos, to_pos):
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    name = _make_ghosted_playlist(tmp_path)
+    entries = client("GET", f"/api/playlists/{name}").json()["entries"]
+    titles = [e["title"] for e in entries]
+
+    # what the UI does: move the row to where it was dropped, as displayed
+    expected = list(titles)
+    expected.insert(to_pos, expected.pop(from_pos))
+
+    # ...sent as the dropped-on entry's file index, not its display position
+    op = {"op": "move", "ids": [entries[from_pos]["id"]], "to": entries[to_pos]["id"]}
+    resp = client("POST", f"/api/playlists/{name}/ops", json={"ops": [op]})
+    assert resp.status_code == 200
+    assert _titles(client, name) == expected
+
+    # ghosts are all still there
+    assert [g["title"] for g in client("GET", f"/api/playlists/{name}").json()["ghosts"]] == ["G1", "G3"]
+
+
+def test_ops_move_display_position_as_to_misplaces_with_ghosts(client, monkeypatch, tmp_path):
+    """Documents the original bug: `to` = display position is wrong with ghosts above."""
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    name = _make_ghosted_playlist(tmp_path)
+    resp = client("POST", f"/api/playlists/{name}/ops", json={"ops": [{"op": "move", "ids": [0], "to": 2}]})
+    assert resp.status_code == 200
+    # dropping T0 on display row 2 should give T2, T4, T0, T5
+    assert _titles(client, name) != ["T2", "T4", "T0", "T5"]

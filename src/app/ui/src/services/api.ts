@@ -343,7 +343,10 @@ export interface PlaylistEntry {
   album: string
   length: number
   path: string | null
+  /** Playlist-relative (../singles/x.mp3). Never use for /files/ or cover URLs. */
   rel: string
+  /** Crate-relative, '/'-separated; '' when the file is missing. Use this for /files/ and cover URLs. */
+  crate_rel?: string
   exists: boolean
   local: boolean
   extinf: string | null
