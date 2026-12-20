@@ -370,4 +370,31 @@ describe('LibraryView selection bar', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('toolbar')).not.toBeInTheDocument())
   })
+
+  it('Ctrl+A takes every matching track across pages, and the selection survives paging', async () => {
+    const user = userEvent.setup()
+    // 5 matches, but a normal page request only returns the first 2
+    vi.spyOn(api, 'getLibrary').mockImplementation(async (p) => {
+      const all = [0, 1, 2, 3, 4].map(mk)
+      const off = p?.offset ?? 0
+      const lim = (p?.limit ?? 50) >= 2000 ? 2000 : 2
+      return { total: 5, rows: all.slice(off, off + lim), archive_path: '', scanning: false } as never
+    })
+    renderAt('/library?size=50')
+    await screen.findByText('t0')
+    await user.keyboard('{Control>}a{/Control}')
+    expect(await screen.findByText('5 selected')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Play selected' }))
+    await waitFor(() => expect(usePlayerStore.getState().queue.map((t) => t.title)).toEqual(['t0', 't1', 't2', 't3', 't4']))
+  })
+
+  it('a new search drops the selection', async () => {
+    const user = userEvent.setup()
+    renderAt('/library')
+    await screen.findByText('t0')
+    await user.keyboard('{Control>}a{/Control}')
+    expect(await screen.findByText('3 selected')).toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('artist / album / title / year'), 'zz')
+    await waitFor(() => expect(screen.queryByRole('toolbar')).not.toBeInTheDocument(), { timeout: 2000 })
+  })
 })

@@ -397,7 +397,8 @@ export function PlaylistDetailView({
       length: e.length,
     }))
     setClipboard(tracks)
-  }, [selectedEntryPaths, setClipboard])
+    showToast?.(`Copied ${tracks.length} track${tracks.length !== 1 ? 's' : ''}`, { type: 'success' })
+  }, [selectedEntryPaths, setClipboard, showToast])
 
   const handleCut = useCallback(async () => {
     const tracks = selectedEntryPaths.map((e) => ({
@@ -825,6 +826,9 @@ export function PlaylistDetailView({
             count={selectedPaths.size}
             onSelectAll={handleSelectAll}
             onClear={handleClearSelection}
+            onCopy={handleCopy}
+            onCut={handleCut}
+            onPaste={handlePasteEnd}
             actions={[
               { id: 'play', label: 'Play selected', icon: Play, onClick: handlePlaySelected },
               { id: 'queue', label: 'Add to queue', icon: ListPlus, onClick: () => handleQueue('end') },

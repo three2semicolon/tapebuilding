@@ -232,11 +232,28 @@ export function LibraryView({
   const tracks: LibraryRow[] = data?.rows ?? []
   const total = data?.total ?? 0
 
+  // Rows behind the selection. A selection can span pages (Ctrl+A takes every
+  // matching track), so the loaded page alone can't resolve it: remember every
+  // row seen since the search last changed.
+  const rowCacheRef = useRef(new Map<string, LibraryRow>())
+  for (const t of tracks) if (t.path) rowCacheRef.current.set(t.path, t)
+
   // A page past the end (a stale link, or the library shrank): go to the last one.
   const lastPage = pageCount(total, url.size)
   useEffect(() => {
     if (data && url.page > lastPage) update({ page: lastPage }, { replace: true })
   }, [data, url.page, lastPage, update])
+
+  // A different search means a different set of rows: drop the selection and
+  // its rows. (Paging keeps both, so a selection can span pages.)
+  const searchKey = [committedQuery, committedArtist, committedAlbum, committedPlaylist, committedYear, params.sort, params.dir].join('\u0000')
+  const lastSearchKey = useRef(searchKey)
+  useEffect(() => {
+    if (lastSearchKey.current === searchKey) return
+    lastSearchKey.current = searchKey
+    rowCacheRef.current = new Map()
+    useSelectionStore.getState().clearSelection()
+  }, [searchKey])
 
   // --- playlists (for add-to-playlist context menu) -------------------------
   const { data: playlistsData } = useQuery({
@@ -269,14 +286,35 @@ export function LibraryView({
     }
   }
 
-  const handleSelectAll = () => {
-    const paths = tracks.filter((t) => t.path).map((t) => t.path)
-    setSelection(paths)
-    setPlaylistContext(null)
+  const selectedRows = (): LibraryRow[] =>
+    [...rowCacheRef.current.values()].filter((t) => t.path && selectedPaths.has(t.path))
+
+  // Ctrl+A: every track the current search matches, not just this page. A single
+  // page is selected straight away; more means walking the result set first.
+  const [selectingAll, setSelectingAll] = useState(false)
+  const handleSelectAll = async () => {
+    if (selectingAll) return
+    if (total <= tracks.length) {
+      setSelection(tracks.filter((t) => t.path).map((t) => t.path))
+      setPlaylistContext(null)
+      return
+    }
+    setSelectingAll(true)
+    try {
+      const rows = (await loadAllMatching()).filter((r) => r.path)
+      rowCacheRef.current = new Map(rows.map((r) => [r.path, r]))
+      setSelection(rows.map((r) => r.path))
+      setPlaylistContext(null)
+      showToast?.(`Selected ${rows.length} tracks`, { type: 'success' })
+    } catch (err) {
+      toastError?.(`Couldn't select all the tracks: ${err}`)
+    } finally {
+      setSelectingAll(false)
+      setPlayAllProgress(null)
+    }
   }
 
-  // Play everything the current search matches, not just this page: fetch every
-  // matching row (same query, filters and sort) and replace the queue with it.
+  // Progress of a whole-result-set walk (play all, queue all, select all).
   const [playAllProgress, setPlayAllProgress] = useState<{ loaded: number; total: number } | null>(null)
   // Walk every matching row (same query, filters and sort) with progress.
   const loadAllMatching = () =>
@@ -333,7 +371,7 @@ export function LibraryView({
   }
 
   const handleCopy = () => {
-    const trackList = tracks.filter((t) => selectedPaths.has(t.path))
+    const trackList = selectedRows()
     setClipboard(
       trackList.map((t) => ({
         path: t.path,
@@ -343,6 +381,7 @@ export function LibraryView({
         length: t.length,
       }))
     )
+    showToast?.(`Copied ${trackList.length} track${trackList.length !== 1 ? 's' : ''}`, { type: 'success' })
   }
 
   const handleCut = () => {
@@ -358,7 +397,7 @@ export function LibraryView({
   }
 
   const handleDownload = async () => {
-    const track = tracks.find((t) => selectedPaths.has(t.path))
+    const track = selectedRows()[0]
     if (!track) return
     if (!prompt) {
       toastError?.('Download prompt not available')
@@ -420,13 +459,13 @@ export function LibraryView({
   // Shared menu action handlers used by both the right-click context menu
   // (TrackMenu) and the per-row hover `...` button (DropdownMenu).
   const handlePlaySelected = () => {
-    const rows = tracks.filter((t) => t.path && selectedPaths.has(t.path))
+    const rows = selectedRows()
     const first = rows.find((r) => r.crate_rel)
     if (first) playRows(rows, first)
   }
 
   const handleQueue = (mode: 'next' | 'end') => {
-    const rows = tracks.filter((t) => t.path && selectedPaths.has(t.path))
+    const rows = selectedRows()
     const n = mode === 'next' ? playRowsNext(rows) : queueRows(rows)
     if (n === 0) return
     showToast?.(
@@ -449,8 +488,8 @@ export function LibraryView({
     onMoveToTop: () => {},
     onMoveToBottom: () => {},
     onCopyBotUrl: () => {
-      const urls = tracks
-        .filter((t) => selectedPaths.has(t.path) && t.url)
+      const urls = selectedRows()
+        .filter((t) => t.url)
         .map((t) => t.url)
         .filter(Boolean)
       if (urls.length > 0) {
@@ -458,8 +497,7 @@ export function LibraryView({
       }
     },
     onCopyPath: () => {
-      const paths = tracks
-        .filter((t) => selectedPaths.has(t.path) && t.path)
+      const paths = selectedRows()
         .map((t) => t.path)
         .filter(Boolean)
       navigator.clipboard.writeText(paths.join('\n'))
@@ -467,20 +505,20 @@ export function LibraryView({
     // The menu doesn't know which row it was opened on, so resolve the
     // target from the (right-click / `...`-selected) track.
     onGoToArtist: () => {
-      const track = tracks.find((t) => t.path && selectedPaths.has(t.path))
+      const track = selectedRows()[0]
       const artist = (track?.albumartist || track?.artist || '').trim()
       if (!artist) return
       navigate(`/artist/${encodeURIComponent(artist)}`)
     },
     onGoToAlbum: () => {
-      const track = tracks.find((t) => t.path && selectedPaths.has(t.path))
+      const track = selectedRows()[0]
       const album = (track?.album || '').trim()
       if (!track || !album) return
       const albumArtist = (track.albumartist || track.artist || '').trim()
       navigate(albumPath(albumArtist, album))
     },
     onEditTags: (_paths: string[]) => {
-      const track = tracks.find((t) => t.path && selectedPaths.has(t.path))
+      const track = selectedRows()[0]
       if (!track?.path) return
       setEditTagsPath(track.path)
       setEditTagsTrack({ artist: track.artist, album: track.album, title: track.title })
@@ -770,6 +808,7 @@ export function LibraryView({
         count={selectedPaths.size}
         onSelectAll={handleSelectAll}
         onClear={clearSelection}
+        onCopy={handleCopy}
         actions={[
           { id: 'play', label: 'Play selected', icon: Play, onClick: () => handlePlaySelected() },
           { id: 'queue', label: 'Add to queue', icon: ListPlus, onClick: () => handleQueue('end') },
@@ -783,11 +822,9 @@ export function LibraryView({
         size={url.size}
         total={total}
         onPage={(page) => {
-          clearSelection()
           update({ page })
         }}
         onSize={(size) => {
-          clearSelection()
           update({ size, page: 1 }, { replace: true })
         }}
       />
@@ -815,8 +852,7 @@ export function LibraryView({
         <AddSongsPanel
           open={addSongsOpen}
           onOpenChange={setAddSongsOpen}
-          tracks={tracks
-            .filter((t) => t.path && selectedPaths.has(t.path))
+          tracks={selectedRows()
             .map((t) => ({
               path: t.path!,
               artist: t.artist,

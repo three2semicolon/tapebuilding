@@ -181,8 +181,9 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
   )
 
   const handleCopy = () => {
+    const rows = selectedRows()
     setClipboard(
-      selectedRows().map((t) => ({
+      rows.map((t) => ({
         path: t.path,
         artist: t.artist,
         title: t.title,
@@ -190,6 +191,7 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
         length: t.length,
       }))
     )
+    showToast?.(`Copied ${rows.length} track${rows.length !== 1 ? 's' : ''}`, { type: 'success' })
   }
 
   const handleSelectAll = () => {
@@ -346,6 +348,7 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
             count={selectedPaths.size}
             onSelectAll={handleSelectAll}
             onClear={clearSelection}
+            onCopy={handleCopy}
             actions={[
               { id: 'play', label: 'Play selected', icon: Play, onClick: handlePlaySelected },
               { id: 'queue', label: 'Add to queue', icon: ListPlus, onClick: () => handleQueue('end') },

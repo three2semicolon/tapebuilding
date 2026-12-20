@@ -101,4 +101,44 @@ describe('SelectionBar', () => {
     await user.click(screen.getByRole('button', { name: 'Paste at end' }))
     expect(onClick).not.toHaveBeenCalled()
   })
+
+  it('Ctrl+C, Ctrl+X and Ctrl+V call the page handlers', async () => {
+    const user = userEvent.setup()
+    const onCopy = vi.fn(), onCut = vi.fn(), onPaste = vi.fn()
+    setup(2, { onCopy, onCut, onPaste })
+    await user.keyboard('{Control>}c{/Control}{Control>}x{/Control}{Control>}v{/Control}')
+    expect(onCopy).toHaveBeenCalledTimes(1)
+    expect(onCut).toHaveBeenCalledTimes(1)
+    expect(onPaste).toHaveBeenCalledTimes(1)
+  })
+
+  it('copy and cut need a selection, paste does not', async () => {
+    const user = userEvent.setup()
+    const onCopy = vi.fn(), onCut = vi.fn(), onPaste = vi.fn()
+    setup(0, { onCopy, onCut, onPaste })
+    await user.keyboard('{Control>}c{/Control}{Control>}x{/Control}{Control>}v{/Control}')
+    expect(onCopy).not.toHaveBeenCalled()
+    expect(onCut).not.toHaveBeenCalled()
+    expect(onPaste).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves copy alone when text is highlighted on the page, and when a handler is missing', async () => {
+    const user = userEvent.setup()
+    const onCopy = vi.fn()
+    setup(2, { onCopy })
+    const p = document.createElement('p')
+    p.textContent = 'hello'
+    document.body.appendChild(p)
+    const range = document.createRange()
+    range.selectNodeContents(p)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    await user.keyboard('{Control>}c{/Control}')
+    expect(onCopy).not.toHaveBeenCalled()
+    window.getSelection()!.removeAllRanges()
+    p.remove()
+    await user.keyboard('{Control>}x{/Control}') // no onCut: nothing happens, no throw
+    await user.keyboard('{Control>}c{/Control}')
+    expect(onCopy).toHaveBeenCalledTimes(1)
+  })
 })

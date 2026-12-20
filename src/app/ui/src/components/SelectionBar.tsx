@@ -5,6 +5,9 @@
  * the page's bulk actions, and owns the shared shortcuts:
  *   Ctrl/Cmd+A  select every track the page offers (`onSelectAll`)
  *   Escape      clear the selection
+ *   Ctrl/Cmd+C, X, V  copy, cut, paste, when the page passes `onCopy`, `onCut`,
+ *               `onPaste` (C and X need a selection; V works without one;
+ *               all three leave real text selections alone)
  * The shortcuts are inert while typing in a field that has text, or while a
  * dialog or menu is open. The bar only shows while something is selected; the shortcuts work
  * either way. Leaving the page clears the selection.
@@ -31,6 +34,9 @@ interface SelectionBarProps {
   actions: SelectionBarAction[]
   onSelectAll: () => void
   onClear: () => void
+  onCopy?: () => void
+  onCut?: () => void
+  onPaste?: () => void
 }
 
 /** A field the user is typing in. An empty text box doesn't count: the library
@@ -42,7 +48,7 @@ function isTypingTarget(el: EventTarget | null): boolean {
   return false
 }
 
-export function SelectionBar({ count, actions, onSelectAll, onClear }: SelectionBarProps) {
+export function SelectionBar({ count, actions, onSelectAll, onClear, onCopy, onCut, onPaste }: SelectionBarProps) {
   const clearSelection = useSelectionStore((s) => s.clearSelection)
 
   useEffect(() => {
@@ -56,11 +62,19 @@ export function SelectionBar({ count, actions, onSelectAll, onClear }: Selection
       } else if (e.key === 'Escape' && !mod && count > 0) {
         e.preventDefault()
         onClear()
+      } else if (mod && !e.shiftKey && !e.altKey) {
+        const key = e.key.toLowerCase()
+        const handler = key === 'c' ? onCopy : key === 'x' ? onCut : key === 'v' ? onPaste : undefined
+        if (!handler) return
+        // leave copy/cut of highlighted page text to the browser
+        if (key !== 'v' && (count <= 0 || (window.getSelection()?.toString() ?? '') !== '')) return
+        e.preventDefault()
+        handler()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onSelectAll, onClear, count])
+  }, [onSelectAll, onClear, onCopy, onCut, onPaste, count])
 
   // a selection carried over from another page makes no sense here
   useEffect(() => () => clearSelection(), [clearSelection])
