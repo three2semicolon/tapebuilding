@@ -64,7 +64,13 @@ interface TrackTableProps {
   playingCrateRel?: string | null
   /** Disable dragging (e.g. while sorted or filtered) */
   disabled?: boolean
+  /** Columns to leave out (e.g. an album page drops cover/album/handle). */
+  hide?: HiddenColumn[]
+  /** `index` = 1..n row position (default); `track` = disc/track tag numbers. */
+  numbering?: 'index' | 'track'
 }
+
+export type HiddenColumn = 'handle' | 'cover' | 'album' | 'added'
 
 /** Column widths (px) for the shared grid layout. */
 const COL_HANDLE = 24      // drag handle
@@ -76,7 +82,20 @@ const COL_PLAYLISTS = 200  // in-playlists
 const COL_DURATION = 60    // MM:SS
 
 /** Shared grid-template-columns used by header and every row. */
-const COLUMNS = `${COL_HANDLE}px ${COL_ICON}px ${COL_COVER}px 1fr ${COL_ALBUM}px ${COL_ADDED}px ${COL_PLAYLISTS}px ${COL_DURATION}px`
+function buildColumns(hidden: ReadonlySet<HiddenColumn>): string {
+  return [
+    !hidden.has('handle') && `${COL_HANDLE}px`,
+    `${COL_ICON}px`,
+    !hidden.has('cover') && `${COL_COVER}px`,
+    '1fr',
+    !hidden.has('album') && `${COL_ALBUM}px`,
+    !hidden.has('added') && `${COL_ADDED}px`,
+    `${COL_PLAYLISTS}px`,
+    `${COL_DURATION}px`,
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
 
 /** Stable row key: `id` for PlaylistEntry (avoids duplicate path collisions),
  *  `path` for LibraryRow (no id field). */
@@ -103,12 +122,19 @@ export function TrackTable({
   menuActions,
   playlist = null,
   onReorder,
-  rowHeight = 32,
+  rowHeight = 40,
   overscan = 10,
   membership,
   playingCrateRel = null,
   disabled = false,
+  hide,
+  numbering = 'index',
 }: TrackTableProps) {
+  const hidden = new Set<HiddenColumn>(hide ?? [])
+  const columns = buildColumns(hidden)
+  // show "disc.track" only when the album actually has more than one disc
+  const multiDisc =
+    numbering === 'track' && tracks.some((t) => 'disc' in t && (t.disc ?? 1) > 1)
   const parentRef = useRef<HTMLDivElement>(null)
   const [internalSelected, setInternalSelected] = useState<Set<string>>(new Set())
   const anchorIndexRef = useRef<number | null>(null)
@@ -249,7 +275,7 @@ export function TrackTable({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: COLUMNS,
+            gridTemplateColumns: columns,
             position: 'sticky',
             top: 0,
             zIndex: 5,
@@ -263,12 +289,12 @@ export function TrackTable({
             borderBottom: '2px solid var(--outline)',
           }}
         >
-          <div className="cell" title="drag to reorder" />
+          {!hidden.has('handle') && <div className="cell" title="drag to reorder" />}
           <div className="cell">#</div>
-          <div className="cell">Cover</div>
+          {!hidden.has('cover') && <div className="cell">Cover</div>}
           <div className="cell">Title / Artist</div>
-          <div className="cell">Album</div>
-          <div className="cell">Added</div>
+          {!hidden.has('album') && <div className="cell">Album</div>}
+          {!hidden.has('added') && <div className="cell">Added</div>}
           <div className="cell">In Playlists</div>
           <div className="cell">Duration</div>
         </div>
@@ -294,6 +320,10 @@ export function TrackTable({
                   onSelectionChange={handleSelectionChange}
                   memberships={membership?.[track.path ?? ''] ?? []}
                   disabled={disabled}
+                  columns={columns}
+                  hidden={hidden}
+                  numbering={numbering}
+                  multiDisc={multiDisc}
                 />
               )
             })}
@@ -324,6 +354,10 @@ interface SortableTrackRowProps {
   onSelectionChange?: (paths: string[]) => void
   memberships: string[]
   disabled: boolean
+  columns: string
+  hidden: ReadonlySet<HiddenColumn>
+  numbering: 'index' | 'track'
+  multiDisc: boolean
 }
 
 function SortableTrackRow({
@@ -340,6 +374,10 @@ function SortableTrackRow({
   menuActions,
   memberships,
   disabled,
+  columns,
+  hidden,
+  numbering,
+  multiDisc,
 }: SortableTrackRowProps) {
   const { attributes, listeners, setNodeRef, transform } = useSortable({
     id: rowKey(track),
@@ -355,6 +393,12 @@ function SortableTrackRow({
   const secs = Math.floor(length % 60).toString().padStart(2, '0')
   const durationStr = length > 0 ? `${mins}:${secs}` : '–'
 
+  let numberLabel: string = String(index + 1)
+  if (numbering === 'track' && 'track' in track) {
+    const n = track.track ? String(track.track) : '–'
+    numberLabel = multiDisc ? `${track.disc || 1}.${n}` : n
+  }
+
   const dragOffset = transform ? ` translate(${transform.x}px, ${transform.y}px)` : ''
   const style: React.CSSProperties = {
     position: 'absolute',
@@ -364,7 +408,7 @@ function SortableTrackRow({
     height: virtualItem.size,
     transform: `translateY(${virtualItem.start}px)${dragOffset}`,
     display: 'grid',
-    gridTemplateColumns: COLUMNS,
+    gridTemplateColumns: columns,
     alignItems: 'center',
     width: '100%',
     padding: '0 8px',
@@ -409,25 +453,27 @@ function SortableTrackRow({
       onPointerDownCapture={handlePointerDownCapture}
     >
       {/* drag handle cell — only this cell initiates a drag */}
-      <div className="cell drag-handle" {...attributes} {...listeners} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Icon as={MoreVertical} size={12} />
-      </div>
-      <div className="cell track-index">{index + 1}</div>
-      <div className="cell track-cover">
+      {!hidden.has('handle') && (
+        <div className="cell drag-handle" {...attributes} {...listeners} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Icon as={MoreVertical} size={12} />
+        </div>
+      )}
+      <div className="cell track-index">{numberLabel}</div>
+      {!hidden.has('cover') && <div className="cell track-cover">
         {coverRelOf(track) ? (
           <img
             className="cover-img"
             src={`/api/library/cover?path=${encodeURIComponent(coverRelOf(track)!)}`}
             alt=""
-            width={40}
-            height={40}
+            width={28}
+            height={28}
             loading="lazy"
             decoding="async"
           />
         ) : (
           <div className="cover-thumb" />
         )}
-      </div>
+      </div>}
       <div className="cell track-info">
         <a
           href="#"
@@ -446,11 +492,10 @@ function SortableTrackRow({
               {artist}
             </a>
           ) : null}
-          {album ? ` • ${album}` : null}
         </div>
       </div>
-      <div className="cell track-album">{album}</div>
-      <div className="cell track-added">–</div>
+      {!hidden.has('album') && <div className="cell track-album">{album}</div>}
+      {!hidden.has('added') && <div className="cell track-added">–</div>}
       <div className="cell track-playlists membership">
         {memberships.length > 0 ? memberships.join(', ') : '–'}
       </div>

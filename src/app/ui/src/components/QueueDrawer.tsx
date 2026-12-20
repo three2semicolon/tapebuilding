@@ -5,6 +5,7 @@
  */
 
 import { useCallback } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { Icon } from './ui/Icon'
 import { Play, X } from 'lucide-react'
@@ -16,14 +17,14 @@ interface QueueDrawerProps {
 
 export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
   const { queue, currentIndex, setTrack, removeFromQueue } =
-    usePlayerStore((s) => ({
-      queue: s.queue,
-      currentIndex: s.currentIndex,
-      setTrack: s.setTrack,
-      removeFromQueue: s.removeFromQueue,
-    }))
-
-  if (!open) return null
+    usePlayerStore(
+      useShallow((s) => ({
+        queue: s.queue,
+        currentIndex: s.currentIndex,
+        setTrack: s.setTrack,
+        removeFromQueue: s.removeFromQueue,
+      }))
+    )
 
   const handlePlayIndex = useCallback(
     (index: number) => {
@@ -42,6 +43,8 @@ export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
     },
     [removeFromQueue]
   )
+
+  if (!open) return null
 
   return (
     <div className="queue-drawer" onClick={(e) => e.stopPropagation()}>

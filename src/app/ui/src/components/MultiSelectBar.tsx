@@ -19,11 +19,11 @@ interface MultiSelectBarProps {
 }
 
 export function MultiSelectBar({ count, onClear, actions = [] }: MultiSelectBarProps) {
-  if (count <= 0) return null
-
   const handleClear = useCallback(() => {
     onClear()
   }, [onClear])
+
+  if (count <= 0) return null
 
   return (
     <div className="multi-select-bar">

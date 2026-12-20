@@ -26,6 +26,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import csv
 
 from lib.paths import resolve as resolve_path, config_path
@@ -114,6 +115,42 @@ def _warn_singles_after_albums(input_dir):
         )
 
 
+# Windows: a freshly written/downloaded file can stay briefly locked (antivirus
+# or indexer scan, ffmpeg/yt-dlp releasing the handle), so beets' move fails
+# with "being used by another process" (WinError 32). The failed move leaves the
+# file where it was, so simply re-running the import after a short wait works.
+_LOCK_ERROR_MARKERS = (
+    'being used by another process',
+    'winerror 32',
+)
+_LOCK_RETRIES = 4          # extra attempts after the first
+_LOCK_BACKOFF_SECONDS = 3  # wait grows: 3s, 6s, 9s, 12s
+
+
+def _is_file_lock_error(output):
+    text = (output or '').lower()
+    return any(marker in text for marker in _LOCK_ERROR_MARKERS)
+
+
+def _run_beets(cmd, log, retry_on_lock=True):
+    """run a beets command, streaming its output to ``log``. Retries when the
+    output shows a Windows file-in-use error. Returns (returncode, stdout)."""
+    attempts = 1 + (_LOCK_RETRIES if retry_on_lock else 0)
+    for attempt in range(1, attempts + 1):
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if result.stdout:
+            for line in result.stdout.splitlines():
+                log(line)
+        if attempt < attempts and _is_file_lock_error(result.stdout):
+            wait = _LOCK_BACKOFF_SECONDS * attempt
+            log(f"  file is locked by another process; retrying in {wait}s "
+                f"(attempt {attempt + 1}/{attempts}) ...")
+            time.sleep(wait)
+            continue
+        return result.returncode, result.stdout
+    return result.returncode, result.stdout  # pragma: no cover
+
+
 def run_album_pass(input_dir, output_dir, dry_run=False, timid=False, log=print):
     """pass 1: import as albums. beets groups tracks by album and matches
     against musicbrainz. moves matched files to albums/Artist - Album/."""
@@ -135,12 +172,9 @@ def run_album_pass(input_dir, output_dir, dry_run=False, timid=False, log=print)
     cmd = _beets_cmd(output_dir, args)
 
     log(f"  running: {' '.join(cmd)}")
-    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if result.stdout:
-        for line in result.stdout.splitlines():
-            log(line)
-    stats = _parse_import_summary(result.stdout)
-    return {'ok': result.returncode == 0, **stats}
+    returncode, stdout = _run_beets(cmd, log, retry_on_lock=not dry_run)
+    stats = _parse_import_summary(stdout)
+    return {'ok': returncode == 0, **stats}
 
 
 def run_singles_pass(input_dir, output_dir, dry_run=False, log=print):
@@ -160,12 +194,9 @@ def run_singles_pass(input_dir, output_dir, dry_run=False, log=print):
     cmd = _beets_cmd(output_dir, args)
 
     log(f"  running: {' '.join(cmd)}")
-    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    if result.stdout:
-        for line in result.stdout.splitlines():
-            log(line)
-    stats = _parse_import_summary(result.stdout)
-    return {'ok': result.returncode == 0, **stats}
+    returncode, stdout = _run_beets(cmd, log, retry_on_lock=not dry_run)
+    stats = _parse_import_summary(stdout)
+    return {'ok': returncode == 0, **stats}
 
 
 def export_library_csv(output_dir, csv_path=None):

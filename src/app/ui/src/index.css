@@ -943,9 +943,14 @@ td.numeric, th.numeric { text-align: center; }
 .track-info {
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
 }
+.track-info .track-title { flex: 0 1 auto; min-width: 0; }
+/* artist is secondary: it gives up space 4x faster than the title */
+.track-info .track-sub { flex: 0 4 auto; min-width: 0; }
 .track-title {
   font-weight: 600;
   color: var(--outline);
@@ -1002,6 +1007,12 @@ td.numeric, th.numeric { text-align: center; }
   color: var(--outline-soft);
   text-align: center;
 }
+.track-row .cover-img,
+.track-row .cover-thumb {
+  width: 28px;
+  height: 28px;
+}
+.track-row .track-cover { display: flex; align-items: center; }
 .cover-thumb {
   width: 40px;
   height: 40px;
@@ -1291,4 +1302,48 @@ td.numeric, th.numeric { text-align: center; }
   .main-pane { padding-left: 0; }
   .form-grid { grid-template-columns: 1fr; }
   .playlists-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+}
+
+/* ---------- track context / dropdown menu ---------- */
+.track-menu,
+.track-menu-sub {
+  background: var(--container-dark);
+  border: 3px solid var(--outline);
+  box-shadow: 4px 4px 0 var(--accent-dark);
+  min-width: 180px;
+  padding: 4px;
+  z-index: 100;
+  color: var(--text-light);
+  font-family: var(--font-body);
+  font-size: 13px;
+}
+.track-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  color: var(--text-light);
+}
+.track-menu-item[data-highlighted],
+.track-menu-item[data-state="open"] {
+  background: var(--container-light);
+  color: #e8d9b8;
+}
+.track-menu-item.muted { opacity: 0.6; cursor: default; }
+.track-menu-icon { flex-shrink: 0; }
+.track-menu-subarrow { margin-left: auto; flex-shrink: 0; }
+.track-menu-label {
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--outline-soft);
+  text-transform: lowercase;
+}
+.track-menu [role="separator"],
+.track-menu-sub [role="separator"] {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--container-light);
 }

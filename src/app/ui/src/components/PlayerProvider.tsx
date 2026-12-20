@@ -11,6 +11,7 @@
  */
 
 import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { api } from '@/services/api'
 
@@ -45,7 +46,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setTrack,
     togglePlay,
   } = usePlayerStore(
-    (s) => ({
+    useShallow((s) => ({
       track: s.track,
       isPlaying: s.isPlaying,
       volume: s.volume,
@@ -54,7 +55,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setPlaying: s.setPlaying,
       setTrack: s.setTrack,
       togglePlay: s.togglePlay,
-    })
+    }))
   )
 
   const src = track && track.path ? `/files/${crateRelToUrl(track.path)}` : null

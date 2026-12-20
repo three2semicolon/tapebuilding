@@ -52,15 +52,6 @@ export function JobsView({ onRefresh, toastError }: JobsViewProps) {
     }
   }
 
-  const handleCreateDownload = async (url: string, organize: boolean) => {
-    try {
-      await api.createJob('download', url, organize ? '1' : '')
-      refetch()
-    } catch (err) {
-      toastError?.(`Failed to start download: ${err}`)
-    }
-  }
-
   const handleCreateCleanup = async (jobType: 'cleanup' | 'organize') => {
     try {
       await api.createJob(jobType, '', '', rebuildDb ? '1' : '')
@@ -154,33 +145,6 @@ export function JobsView({ onRefresh, toastError }: JobsViewProps) {
           </button>
           <button className="btn secondary" onClick={handleCreateSync}>
             sync playlists
-          </button>
-        </div>
-      </div>
-
-      <div className="card">
-        <h3>new download</h3>
-        <div className="download-form">
-          <input
-            id="download-url"
-            placeholder="Spotify or YouTube URL (or search query)"
-            style={{ flex: 1 }}
-          />
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-            <input type="checkbox" id="download-organize" />
-            organize into crate
-          </label>
-          <button
-            className="btn"
-            onClick={() => {
-              const input = document.getElementById('download-url') as HTMLInputElement | null
-              const organize = document.getElementById('download-organize') as HTMLInputElement | null
-              if (!input || !input.value) return
-              handleCreateDownload(input.value, organize?.checked ?? false)
-              input.value = ''
-            }}
-          >
-            download
           </button>
         </div>
       </div>

@@ -27,6 +27,7 @@ import { Sidebar } from './Sidebar'
 import { LibraryView } from './LibraryView'
 import { PlaylistsView } from './PlaylistsView'
 import { PlaylistDetailView } from './PlaylistDetailView'
+import { AlbumView } from './AlbumView'
 import { MatchReviewView } from './MatchReviewView'
 import { DuplicateFinderView } from './DuplicateFinderView'
 import { ConfigView } from './ConfigView'
@@ -94,7 +95,10 @@ export function AppShell({ className }: AppShellProps) {
                 }
               />
               <Route path="/artist/:name" element={<LibraryView />} />
-              <Route path="/album/:id" element={<LibraryView />} />
+              <Route
+                path="/album/:id"
+                element={<AlbumView showToast={show} toastError={error} prompt={prompt} />}
+              />
               <Route path="/albums" element={<LibraryView />} />
               <Route
                 path="/playlists"

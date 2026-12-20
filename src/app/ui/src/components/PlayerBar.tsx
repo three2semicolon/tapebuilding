@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useRef } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { usePlayerContext } from './PlayerProvider'
 import { Icon } from './ui/Icon'
@@ -18,7 +19,8 @@ interface PlayerBarProps {
 
 export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
   const { track, isPlaying, volume, queue, togglePlay, next, previous, setVolume } =
-    usePlayerStore((s) => ({
+    usePlayerStore(
+    useShallow((s) => ({
       track: s.track,
       isPlaying: s.isPlaying,
       volume: s.volume,
@@ -28,6 +30,7 @@ export function PlayerBar({ onOpenQueue }: PlayerBarProps) {
       previous: s.previous,
       setVolume: s.setVolume,
     }))
+    )
   const { audio } = usePlayerContext()
 
   const progressRef = useRef<HTMLDivElement>(null)

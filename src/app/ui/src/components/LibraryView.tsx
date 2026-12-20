@@ -12,6 +12,7 @@ import { TrackGrid } from './TrackGrid'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
 import { AddSongsPanel } from './AddSongsPanel'
+import { albumPath } from './AlbumView'
 import { SyncPreviewPanel } from './SyncPreviewPanel'
 import { Icon } from './ui/Icon'
 import { LayoutGrid, List, SortAsc, SortDesc, RefreshCw } from 'lucide-react'
@@ -68,7 +69,7 @@ export function LibraryView({
   const [artistFilter, setArtistFilter] = useState(urlArtist)
   const [albumFilter, setAlbumFilter] = useState(urlAlbum)
   const [playlistFilter, setPlaylistFilter] = useState('')
-  const [advanced, setAdvanced] = useState(false)
+  const [advanced, setAdvanced] = useState(Boolean(urlArtist || urlAlbum))
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list')
   const [syncPreviewOpen, setSyncPreviewOpen] = useState(false)
   const [addSongsOpen, setAddSongsOpen] = useState(false)
@@ -125,6 +126,17 @@ export function LibraryView({
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   }, [query, artistFilter, albumFilter, playlistFilter])
+
+  // Keep the filters in sync when the URL changes while this view stays mounted
+  // (e.g. "go to album" from a row while already on /library or /artist/:name).
+  useEffect(() => {
+    setArtistFilter(urlArtist)
+    setAlbumFilter(urlAlbum)
+    setCommittedArtist(urlArtist)
+    setCommittedAlbum(urlAlbum)
+    setParams((p) => ({ ...p, offset: 0 }))
+    if (urlArtist || urlAlbum) setAdvanced(true)
+  }, [urlArtist, urlAlbum])
 
   // Focus query input on mount and when advanced search opens
   useEffect(() => {
@@ -314,13 +326,20 @@ export function LibraryView({
         .filter(Boolean)
       navigator.clipboard.writeText(paths.join('\n'))
     },
-    onGoToArtist: (artist: string) => {
+    // The menu doesn't know which row it was opened on, so resolve the
+    // target from the (right-click / `...`-selected) track.
+    onGoToArtist: () => {
+      const track = tracks.find((t) => t.path && selectedPaths.has(t.path))
+      const artist = (track?.albumartist || track?.artist || '').trim()
       if (!artist) return
       navigate(`/artist/${encodeURIComponent(artist)}`)
     },
-    onGoToAlbum: (_artist: string, album: string) => {
-      if (!album) return
-      navigate(`/library?album=${encodeURIComponent(album)}`)
+    onGoToAlbum: () => {
+      const track = tracks.find((t) => t.path && selectedPaths.has(t.path))
+      const album = (track?.album || '').trim()
+      if (!track || !album) return
+      const albumArtist = (track.albumartist || track.artist || '').trim()
+      navigate(albumPath(albumArtist, album))
     },
     onEditTags: (_paths: string[]) => {
       const track = tracks.find((t) => t.path && selectedPaths.has(t.path))

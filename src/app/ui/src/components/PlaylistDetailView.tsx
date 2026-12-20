@@ -18,6 +18,7 @@ import { CoverImage } from './CoverImage'
 import { SourceBadge } from './ui/SourceBadge'
 import { TrackMenu } from './TrackMenu'
 import { AudioPlayer } from './AudioPlayer'
+import { albumPath } from './AlbumView'
 import { TagEditorDialog } from './TagEditorDialog'
 import { MultiSelectBar } from './MultiSelectBar'
 import { usePlayerStore } from '@/store/usePlayerStore'
@@ -457,13 +458,39 @@ export function PlaylistDetailView({
     }
   }
 
-  const handleGoToArtist = useCallback((artist: string) => {
-    onGoToArtist?.(artist)
-  }, [onGoToArtist])
+  // The menu doesn't know which row it was opened on, so resolve the target
+  // from the selected entry. Navigate directly; the optional props still fire
+  // for callers that want to observe/override.
+  const handleGoToArtist = useCallback(() => {
+    const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
+    const artist = (track?.artist || '').trim()
+    if (!artist) return
+    if (onGoToArtist) onGoToArtist(artist)
+    else navigate(`/artist/${encodeURIComponent(artist)}`)
+  }, [playlist, selectedPaths, onGoToArtist, navigate])
 
-  const handleGoToAlbum = useCallback((_artist: string, album: string) => {
-    onGoToAlbum?.(_artist, album)
-  }, [onGoToAlbum])
+  const handleGoToAlbum = useCallback(async () => {
+    const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
+    const album = (track?.album || '').trim()
+    if (!track || !album) return
+    if (onGoToAlbum) {
+      onGoToAlbum(track.artist ?? '', album)
+      return
+    }
+    // Albums are keyed by album-artist, which playlist entries don't carry
+    // (a track by "A feat. B" lives on A's album), so look it up in the library.
+    let albumArtist = (track.artist || '').trim()
+    try {
+      const res = await api.getLibrary({ album, limit: 1000 })
+      const match = res.rows.find(
+        (r) => (r.path && r.path === track.path) || (r.crate_rel && r.crate_rel === track.rel)
+      )
+      if (match) albumArtist = (match.albumartist || match.artist || '').trim()
+    } catch {
+      // fall back to the entry's artist
+    }
+    navigate(albumPath(albumArtist, album))
+  }, [playlist, selectedPaths, onGoToAlbum, navigate])
 
   const handleEditTags = useCallback((_paths: string[]) => {
     const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
@@ -502,6 +529,8 @@ export function PlaylistDetailView({
     onReattach: handleReattach,
   }
 
+  const playingCrateRel = usePlayerStore((s) => s.track?.crateRel ?? null)
+
   if (isLoading) {
     return <div className="loading">loading playlist…</div>
   }
@@ -527,8 +556,6 @@ export function PlaylistDetailView({
   const kindLabel = playlist.kind === 'synced' ? 'synced'
     : playlist.kind === 'detached' ? 'detached'
     : 'local'
-
-  const playingCrateRel = usePlayerStore((s) => s.track?.crateRel ?? null)
 
   const mins = Math.floor(playlist.duration / 60)
   const secs = Math.floor(playlist.duration % 60).toString().padStart(2, '0')
