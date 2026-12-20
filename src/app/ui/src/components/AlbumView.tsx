@@ -10,12 +10,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Play, Shuffle } from 'lucide-react'
+import { Play, Shuffle, ListPlus, Copy } from 'lucide-react'
 import { api, playlistDisplayName, playlistFileName, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
-import { MultiSelectBar } from './MultiSelectBar'
+import { SelectionBar } from './SelectionBar'
 import { Icon } from './ui/Icon'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { playRows, playRowsNext, queueRows, shuffleRows } from '@/store/playback'
@@ -192,6 +192,17 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
     )
   }
 
+  const handleSelectAll = () => {
+    setSelection(tracks.map((t) => t.path).filter(Boolean))
+    setPlaylistContext(null)
+  }
+
+  const handlePlaySelected = () => {
+    const rows = selectedRows()
+    const first = rows.find((r) => r.crate_rel)
+    if (first) playRows(rows, first as LibraryRow)
+  }
+
   const pasteUnavailable = () =>
     toastError?.('Paste is only available inside a playlist view. Open a playlist and paste there.')
 
@@ -321,15 +332,6 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
             <button className="btn secondary" onClick={() => shuffleRows(tracks)}>
               <Icon as={Shuffle} size={12} /> shuffle
             </button>
-            <button
-              className="btn secondary"
-              onClick={() => {
-                setSelection(tracks.map((t) => t.path).filter(Boolean))
-                setPlaylistContext(null)
-              }}
-            >
-              select all
-            </button>
           </div>
         </div>
       </div>
@@ -340,10 +342,15 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
         </div>
 
         <div className="card">
-          <MultiSelectBar
+          <SelectionBar
             count={selectedPaths.size}
+            onSelectAll={handleSelectAll}
             onClear={clearSelection}
-            actions={[{ label: 'copy', onClick: handleCopy }]}
+            actions={[
+              { id: 'play', label: 'Play selected', icon: Play, onClick: handlePlaySelected },
+              { id: 'queue', label: 'Add to queue', icon: ListPlus, onClick: () => handleQueue('end') },
+              { id: 'copy', label: 'Copy', icon: Copy, onClick: handleCopy },
+            ]}
           />
           <TrackTable
             tracks={tracks}

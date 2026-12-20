@@ -23,11 +23,11 @@ import { TrackMenu } from './TrackMenu'
 import { playRows, playRowsNext, queueRows, shuffleRows } from '@/store/playback'
 import { moveInDisplay, moveOpForDrop } from '@/utils/reorder'
 import { filterRows, isBlankQuery } from '@/utils/playlistFilter'
-import { Play, Shuffle } from 'lucide-react'
+import { Play, Shuffle, ListPlus, Copy, Scissors, ClipboardPaste, Trash2 } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { albumPath } from './AlbumView'
 import { TagEditorDialog } from './TagEditorDialog'
-import { MultiSelectBar } from './MultiSelectBar'
+import { SelectionBar } from './SelectionBar'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
@@ -68,7 +68,10 @@ export function PlaylistDetailView({
     setIsEditing(false)
     setEditName(playlistDisplayName(name))
     setFilter('')
-  }, [name])
+    // a selection from the previous playlist must not follow to this one
+    setSelection([])
+    setPlaylistContext(null)
+  }, [name, setSelection, setPlaylistContext])
 
   // Tag editor dialog state (edits one track at a time)
   const [editTagsPath, setEditTagsPath] = useState<string | null>(null)
@@ -549,6 +552,11 @@ export function PlaylistDetailView({
 
   // Shared menu action handlers used by both the right-click context menu
   // (TrackMenu) and the per-row hover `...` button (DropdownMenu).
+  const handlePlaySelected = () => {
+    const first = selectedEntryPaths.find((e) => e.crate_rel)
+    if (first) playRows(selectedEntryPaths, first)
+  }
+
   const handleQueue = (mode: 'next' | 'end') => {
     const n = mode === 'next' ? playRowsNext(selectedEntryPaths) : queueRows(selectedEntryPaths)
     if (n === 0) return
@@ -791,9 +799,6 @@ export function PlaylistDetailView({
                 </button>
               </>
             )}
-            <button className="btn small" style={{ width: '100%' }} onClick={handleClearSelection}>
-              clear selection
-            </button>
           </div>
         </div>
 
@@ -813,38 +818,20 @@ export function PlaylistDetailView({
                 onChange={(e) => setFilter(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Escape') setFilter('') }}
               />
-              {selectedPaths.size > 0 && (
-                <>
-                  <button className="btn small secondary" onClick={handleSelectAll} disabled={selectedPaths.size === visibleEntries.length}>
-                    select all
-                  </button>
-                  <button className="btn small danger" onClick={handleRemove}>
-                    remove
-                  </button>
-                  <button className="btn small" onClick={handleCopyBotUrl}>
-                    bot url
-                  </button>
-                  <button className="btn small" onClick={handleCopy}>
-                    copy
-                  </button>
-                  <button className="btn small" onClick={handlePasteEnd} disabled={clipboard.length === 0}>
-                    paste
-                  </button>
-                </>
-              )}
-              <button className="btn small secondary" onClick={handleClearSelection}>
-                clear
-              </button>
             </div>
           </div>
 
-          <MultiSelectBar
+          <SelectionBar
             count={selectedPaths.size}
+            onSelectAll={handleSelectAll}
             onClear={handleClearSelection}
             actions={[
-              { label: 'remove', danger: true, onClick: handleRemove },
-              { label: 'copy', onClick: handleCopy },
-              ...(clipboard.length > 0 ? [{ label: 'paste', onClick: handlePasteEnd }] : []),
+              { id: 'play', label: 'Play selected', icon: Play, onClick: handlePlaySelected },
+              { id: 'queue', label: 'Add to queue', icon: ListPlus, onClick: () => handleQueue('end') },
+              { id: 'copy', label: 'Copy', icon: Copy, onClick: handleCopy },
+              { id: 'cut', label: 'Cut', icon: Scissors, onClick: handleCut },
+              { id: 'paste', label: 'Paste at end', icon: ClipboardPaste, onClick: handlePasteEnd, disabled: clipboard.length === 0 },
+              { id: 'remove', label: 'Remove from playlist', icon: Trash2, onClick: handleRemove, danger: true },
             ]}
           />
 

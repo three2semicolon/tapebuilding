@@ -290,6 +290,30 @@ describe('LibraryView play all', () => {
     renderAt('/library')
     expect(await screen.findByRole('button', { name: /play all \(0\)/ })).toBeDisabled()
   })
+
+  it('queue all appends every matching track after the current queue without interrupting playback', async () => {
+    const user = userEvent.setup()
+    const existing = { ...mk(99), title: 'already', crateRel: 'albums/99.mp3' } as never
+    usePlayerStore.setState({ queue: [existing], track: existing, currentIndex: 0, isPlaying: true })
+    renderAt('/library?q=foo&size=50&sort=album')
+    const btn = await screen.findByRole('button', { name: /queue all/ })
+    await waitFor(() => expect(btn).toBeEnabled())
+    await user.click(btn)
+    await waitFor(() => expect(usePlayerStore.getState().queue).toHaveLength(6))
+    const s = usePlayerStore.getState()
+    expect(s.queue.map((t) => t.title)).toEqual(['already', 't0', 't1', 't2', 't3', 't4'])
+    expect(s.currentIndex).toBe(0)
+    expect(s.isPlaying).toBe(true)
+    expect(api.getLibrary).toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'foo', sort: 'album', offset: 0, limit: 2000 })
+    )
+  })
+
+  it('queue all is disabled when nothing matches', async () => {
+    vi.spyOn(api, 'getLibrary').mockResolvedValue({ total: 0, rows: [], archive_path: '', scanning: false })
+    renderAt('/library')
+    expect(await screen.findByRole('button', { name: /queue all/ })).toBeDisabled()
+  })
 })
 
 describe('LibraryView list/grid choice', () => {
@@ -316,5 +340,34 @@ describe('LibraryView list/grid choice', () => {
     localStorage.setItem('libraryView', JSON.stringify('grid'))
     renderAt('/library?view=list')
     expect(await screen.findByRole('button', { name: 'grid' })).toBeInTheDocument()
+  })
+})
+
+describe('LibraryView selection bar', () => {
+  const mk = (i: number) => ({
+    path: `/c/${i}.mp3`, crate_rel: `albums/${i}.mp3`, artist: 'A', albumartist: 'A', album: 'One',
+    title: `t${i}`, track: i, disc: 1, year: 1994, length: 60, url: `/files/${i}.mp3`,
+  })
+  beforeEach(() => {
+    usePlayerStore.setState({ queue: [], track: null, currentIndex: null, isPlaying: false })
+    vi.spyOn(api, 'listPlaylists').mockResolvedValue({ playlists: [] } as never)
+    vi.spyOn(api, 'getLibrary').mockResolvedValue({
+      total: 3, rows: [0, 1, 2].map(mk), archive_path: '', scanning: false,
+    } as never)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('Ctrl+A selects the page, the bar plays the selection, Esc clears it', async () => {
+    const user = userEvent.setup()
+    renderAt('/library')
+    await screen.findByText('t0')
+    expect(screen.queryByRole('toolbar')).not.toBeInTheDocument()
+    await user.keyboard('{Control>}a{/Control}')
+    expect(await screen.findByText('3 selected')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /select page/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Play selected' }))
+    await waitFor(() => expect(usePlayerStore.getState().queue).toHaveLength(3))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('toolbar')).not.toBeInTheDocument())
   })
 })

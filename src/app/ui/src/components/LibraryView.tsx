@@ -8,6 +8,7 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, playlistDisplayName, playlistFileName, type LibraryParams, type LibraryRow } from '@/services/api'
+import { SelectionBar } from './SelectionBar'
 import { TrackTable } from './TrackTable'
 import { LibraryPager, pageCount } from './LibraryPager'
 import { TrackGrid } from './TrackGrid'
@@ -20,7 +21,7 @@ import { SyncPreviewPanel } from './SyncPreviewPanel'
 import { Icon } from './ui/Icon'
 import { isViewMode, ViewToggle, type ViewMode } from './ui/ViewToggle'
 import { useLocalStorageState } from '@/utils/useLocalStorageState'
-import { SortAsc, SortDesc, RefreshCw, Play } from 'lucide-react'
+import { SortAsc, SortDesc, RefreshCw, Play, ListPlus, ListMusic, Copy } from 'lucide-react'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { fetchAllLibraryRows } from '@/utils/fetchAllRows'
 import { buildLibrarySearch, useLibraryUrlState } from '@/utils/useLibraryUrlState'
@@ -251,7 +252,6 @@ export function LibraryView({
   const setSelection = useSelectionStore((s) => s.setSelection)
   const clearSelection = useSelectionStore((s) => s.clearSelection)
   const setPlaylistContext = useSelectionStore((s) => s.setPlaylistContext)
-  const clipboard = useSelectionStore((s) => s.clipboard)
   const setClipboard = useSelectionStore((s) => s.setClipboard)
 
   // --- membership (which playlists each track appears in) ------------------
@@ -278,23 +278,27 @@ export function LibraryView({
   // Play everything the current search matches, not just this page: fetch every
   // matching row (same query, filters and sort) and replace the queue with it.
   const [playAllProgress, setPlayAllProgress] = useState<{ loaded: number; total: number } | null>(null)
+  // Walk every matching row (same query, filters and sort) with progress.
+  const loadAllMatching = () =>
+    fetchAllLibraryRows(
+      {
+        q: committedQuery || undefined,
+        artist: committedArtist || undefined,
+        album: committedAlbum || undefined,
+        playlist: committedPlaylist || undefined,
+        year: committedYear || undefined,
+        minPlaylists: 1,
+        sort: params.sort,
+        dir: params.dir,
+      },
+      { onProgress: (loaded, t) => setPlayAllProgress({ loaded, total: t }) }
+    )
+
   const handlePlayAll = async () => {
     if (playAllProgress) return
     setPlayAllProgress({ loaded: 0, total })
     try {
-      const rows = await fetchAllLibraryRows(
-        {
-          q: committedQuery || undefined,
-          artist: committedArtist || undefined,
-          album: committedAlbum || undefined,
-          playlist: committedPlaylist || undefined,
-          year: committedYear || undefined,
-          minPlaylists: 1,
-          sort: params.sort,
-          dir: params.dir,
-        },
-        { onProgress: (loaded, t) => setPlayAllProgress({ loaded, total: t }) }
-      )
+      const rows = await loadAllMatching()
       const first = rows.find((r) => r.crate_rel)
       if (!first) {
         toastError?.('Nothing playable matches this search.')
@@ -304,6 +308,25 @@ export function LibraryView({
       showToast?.(`Playing ${rows.length} track${rows.length !== 1 ? 's' : ''}`, { type: 'success' })
     } catch (err) {
       toastError?.(`Couldn't load the tracks to play: ${err}`)
+    } finally {
+      setPlayAllProgress(null)
+    }
+  }
+
+  // Same walk as play all, but append to the end of the queue (playback goes on).
+  const handleQueueAll = async () => {
+    if (playAllProgress) return
+    setPlayAllProgress({ loaded: 0, total })
+    try {
+      const rows = await loadAllMatching()
+      const n = queueRows(rows)
+      if (n === 0) {
+        toastError?.('Nothing playable matches this search.')
+        return
+      }
+      showToast?.(`Added ${n} track${n !== 1 ? 's' : ''} to the queue`, { type: 'success' })
+    } catch (err) {
+      toastError?.(`Couldn't load the tracks to queue: ${err}`)
     } finally {
       setPlayAllProgress(null)
     }
@@ -396,6 +419,12 @@ export function LibraryView({
 
   // Shared menu action handlers used by both the right-click context menu
   // (TrackMenu) and the per-row hover `...` button (DropdownMenu).
+  const handlePlaySelected = () => {
+    const rows = tracks.filter((t) => t.path && selectedPaths.has(t.path))
+    const first = rows.find((r) => r.crate_rel)
+    if (first) playRows(rows, first)
+  }
+
   const handleQueue = (mode: 'next' | 'end') => {
     const rows = tracks.filter((t) => t.path && selectedPaths.has(t.path))
     const n = mode === 'next' ? playRowsNext(rows) : queueRows(rows)
@@ -486,39 +515,6 @@ export function LibraryView({
         <h2>library</h2>
         <div className="page-actions">
           {!isAlbumRoute && !isArtistRoute && <LibraryTabs />}
-          {selectedPaths.size > 0 && (
-            <>
-              <button
-                className="btn small secondary"
-                onClick={handleSelectAll}
-                disabled={selectedPaths.size === tracks.length}
-              >
-                select page
-              </button>
-              <button className="btn small" onClick={handleCopy}>
-                copy
-              </button>
-              <button className="btn small" onClick={handleCut}>
-                cut
-              </button>
-              <button
-                className="btn small"
-                onClick={handlePasteEnd}
-                disabled={clipboard.length === 0}
-              >
-                paste
-              </button>
-              <button className="btn small secondary" onClick={clearSelection}>
-                clear
-              </button>
-              <button
-                className="btn small"
-                onClick={() => setAddSongsOpen(true)}
-              >
-                add to playlist
-              </button>
-            </>
-          )}
           <button
             className="btn small"
             onClick={handlePlayAll}
@@ -529,6 +525,14 @@ export function LibraryView({
             {playAllProgress
               ? `loading ${playAllProgress.loaded}/${playAllProgress.total}`
               : `play all (${total})`}
+          </button>
+          <button
+            className="btn secondary"
+            onClick={handleQueueAll}
+            disabled={total === 0 || playAllProgress !== null}
+            title={`Add all ${total} matching tracks to the end of the queue`}
+          >
+            <Icon as={ListPlus} size={12} /> queue all
           </button>
           <button className="btn secondary" onClick={() => api.rescanLibrary()}>
             rescan
@@ -761,6 +765,18 @@ export function LibraryView({
           </div>
         )}
       </div>
+
+      <SelectionBar
+        count={selectedPaths.size}
+        onSelectAll={handleSelectAll}
+        onClear={clearSelection}
+        actions={[
+          { id: 'play', label: 'Play selected', icon: Play, onClick: () => handlePlaySelected() },
+          { id: 'queue', label: 'Add to queue', icon: ListPlus, onClick: () => handleQueue('end') },
+          { id: 'playlist', label: 'Add to playlist', icon: ListMusic, onClick: () => setAddSongsOpen(true) },
+          { id: 'copy', label: 'Copy', icon: Copy, onClick: handleCopy },
+        ]}
+      />
 
       <LibraryPager
         page={url.page}

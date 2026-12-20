@@ -26,6 +26,8 @@
   /* height of the fixed player bar; everything that must clear it uses this
      (see utils/playerBar.ts). A hidden bar sets it to 0. */
   --player-bar-h: 72px;
+  /* sidebar width; the shell grid, the sidebar and the selection bar share it */
+  --sidebar-w: 300px;
   --bg: #5f6839;
   --bg-deep: #4e542f;
   --container: #7c4e2a;
@@ -221,7 +223,7 @@ p { color: var(--text-light); margin: 0 0 10px; }
 
 /* ---------- sidebar ---------- */
 .sidebar {
-  width: 300px;
+  width: var(--sidebar-w);
   min-height: 0;
   overflow: auto;
   background: var(--container);
@@ -434,7 +436,7 @@ p { color: var(--text-light); margin: 0 0 10px; }
 /* ---------- shell ---------- */
 .shell {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: var(--sidebar-w) 1fr;
   grid-template-rows: 1fr var(--player-bar-h);
   max-width: none;
   margin: 0 auto;
@@ -1338,35 +1340,59 @@ button.player-bar-title { display: block; }
   border-color: var(--text-light);
 }
 
-/* ---------- multi-select bar ---------- */
-.multi-select-bar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
+/* ---------- selection bar ---------- */
+/* fixed at the bottom left of the main pane, just above the player bar */
+.selection-bar {
+  position: fixed;
+  left: calc(max(16px, env(safe-area-inset-left, 0px)) + 5px + var(--sidebar-w) + 12px);
+  bottom: calc(var(--player-bar-h) + 12px);
+  z-index: 90;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 14px;
+  gap: 4px;
+  padding: 6px 8px;
   background: var(--container-dark);
-  border-bottom: 2px solid var(--outline);
+  border: 3px solid var(--outline);
+  border-radius: 8px;
   color: var(--text-light);
-  font-size: 13px;
+  font-size: 12px;
   box-shadow: 4px 4px 0 var(--accent-dark);
 }
-.multi-select-bar-count {
+.selection-bar-count {
   font-weight: 600;
+  padding: 0 8px 0 4px;
+  white-space: nowrap;
 }
-.multi-select-bar-actions {
-  display: flex;
-  gap: 6px;
+.selection-bar-btn {
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-light);
+  box-shadow: none;
+  transform: none;
+  cursor: pointer;
 }
+.selection-bar-btn:hover:not(:disabled) {
+  background: var(--container-light);
+  box-shadow: none;
+  transform: none;
+}
+.selection-bar-btn:active:not(:disabled) { transform: none; box-shadow: none; }
+.selection-bar-btn:focus-visible { outline: 1px dotted currentColor; outline-offset: 1px; }
+.selection-bar-btn.danger:hover:not(:disabled) { background: var(--danger, #b3261e); }
+.selection-bar-btn:disabled { opacity: 0.4; cursor: default; }
 
 @media (max-width: 640px) {
   body { padding-block: 16px; padding-left: 12px; padding-right: 12px; }
   .shell { border-width: 3px; border-radius: 6px; height: calc(100vh - 32px); }
-  .sidebar { width: 200px; }
+  :root { --sidebar-w: 200px; }
+  .selection-bar { left: calc(12px + 3px + var(--sidebar-w) + 12px); }
   .sidebar-logo { font-size: 20px; }
   .app { padding: 16px 18px; }
   .page-title { font-size: 20px; }
