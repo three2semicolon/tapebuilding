@@ -1426,3 +1426,13 @@ button.player-bar-title { display: block; }
   padding: 4px 8px;
   font-size: 12px;
 }
+
+/* Library pager (U-20) */
+.library-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 8px;
+}

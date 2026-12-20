@@ -1,0 +1,744 @@
+diff -ruN a/src/app/ui/src/components/LibraryPager.test.tsx b/src/app/ui/src/components/LibraryPager.test.tsx
+--- a/src/app/ui/src/components/LibraryPager.test.tsx	1969-12-31 19:00:00.000000000 -0500
++++ b/src/app/ui/src/components/LibraryPager.test.tsx	2026-12-20 02:02:47.059204512 -0500
+@@ -0,0 +1,39 @@
++import { describe, it, expect, vi } from 'vitest'
++import { render, screen } from '@testing-library/react'
++import userEvent from '@testing-library/user-event'
++import { LibraryPager, pageCount } from './LibraryPager'
++
++describe('LibraryPager', () => {
++  it('counts pages', () => {
++    expect(pageCount(0, 100)).toBe(1)
++    expect(pageCount(100, 100)).toBe(1)
++    expect(pageCount(101, 100)).toBe(2)
++  })
++
++  it('shows nothing for an empty library', () => {
++    const { container } = render(<LibraryPager page={1} size={100} total={0} onPage={vi.fn()} onSize={vi.fn()} />)
++    expect(container).toBeEmptyDOMElement()
++  })
++
++  it('shows the range and disables previous on the first page', async () => {
++    const onPage = vi.fn()
++    render(<LibraryPager page={1} size={100} total={250} onPage={onPage} onSize={vi.fn()} />)
++    expect(screen.getByText(/page 1 of 3/)).toHaveTextContent('tracks 1–100 of 250')
++    expect(screen.getByRole('button', { name: 'previous' })).toBeDisabled()
++    await userEvent.click(screen.getByRole('button', { name: 'next' }))
++    expect(onPage).toHaveBeenCalledWith(2)
++  })
++
++  it('disables next on the last page and clips the range', () => {
++    render(<LibraryPager page={3} size={100} total={250} onPage={vi.fn()} onSize={vi.fn()} />)
++    expect(screen.getByText(/page 3 of 3/)).toHaveTextContent('tracks 201–250 of 250')
++    expect(screen.getByRole('button', { name: 'next' })).toBeDisabled()
++  })
++
++  it('reports a page-size change', async () => {
++    const onSize = vi.fn()
++    render(<LibraryPager page={1} size={100} total={250} onPage={vi.fn()} onSize={onSize} />)
++    await userEvent.selectOptions(screen.getByLabelText('per page'), '250')
++    expect(onSize).toHaveBeenCalledWith(250)
++  })
++})
+diff -ruN a/src/app/ui/src/components/LibraryPager.tsx b/src/app/ui/src/components/LibraryPager.tsx
+--- a/src/app/ui/src/components/LibraryPager.tsx	1969-12-31 19:00:00.000000000 -0500
++++ b/src/app/ui/src/components/LibraryPager.tsx	2026-12-20 02:02:47.060739266 -0500
+@@ -0,0 +1,54 @@
++/**
++ * LibraryPager - previous / next, "page X of Y" and a page-size select under
++ * the library table. Purely presentational: the page and size live in the URL
++ * (see utils/useLibraryUrlState).
++ */
++
++import { PAGE_SIZES } from '@/utils/useLibraryUrlState'
++
++interface LibraryPagerProps {
++  page: number
++  size: number
++  total: number
++  onPage: (page: number) => void
++  onSize: (size: number) => void
++}
++
++export function pageCount(total: number, size: number): number {
++  return Math.max(1, Math.ceil(total / size))
++}
++
++export function LibraryPager({ page, size, total, onPage, onSize }: LibraryPagerProps) {
++  if (total === 0) return null
++  const pages = pageCount(total, size)
++  const first = (page - 1) * size + 1
++  const last = Math.min(total, page * size)
++  return (
++    <nav className="library-pager" aria-label="library pages">
++      <button className="btn small secondary" disabled={page <= 1} onClick={() => onPage(page - 1)}>
++        previous
++      </button>
++      <span className="muted" aria-live="polite">
++        page {page} of {pages} · tracks {first}–{last} of {total}
++      </span>
++      <button className="btn small secondary" disabled={page >= pages} onClick={() => onPage(page + 1)}>
++        next
++      </button>
++      <label className="muted" htmlFor="f-page-size">
++        per page
++      </label>
++      <select
++        id="f-page-size"
++        className="btn small secondary"
++        value={size}
++        onChange={(e) => onSize(Number(e.target.value))}
++      >
++        {PAGE_SIZES.map((n) => (
++          <option key={n} value={n}>
++            {n}
++          </option>
++        ))}
++      </select>
++    </nav>
++  )
++}
+diff -ruN a/src/app/ui/src/components/LibraryView.test.tsx b/src/app/ui/src/components/LibraryView.test.tsx
+--- a/src/app/ui/src/components/LibraryView.test.tsx	2026-12-20 02:02:47.049138643 -0500
++++ b/src/app/ui/src/components/LibraryView.test.tsx	2026-12-20 02:02:47.062128802 -0500
+@@ -2,7 +2,7 @@
+ import { render, screen, waitFor } from '@testing-library/react'
+ import userEvent from '@testing-library/user-event'
+ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+-import { MemoryRouter } from 'react-router-dom'
++import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+ import { LibraryView } from './LibraryView'
+ import { api } from '@/services/api'
+ 
+@@ -74,3 +74,131 @@
+     expect(document.activeElement).toBe(input)
+   })
+ })
++
++function LocationProbe() {
++  const loc = useLocation()
++  const navigate = useNavigate()
++  return (
++    <div>
++      <span data-testid="search">{loc.search}</span>
++      <button onClick={() => navigate(-1)}>history-back</button>
++      <button onClick={() => navigate(1)}>history-forward</button>
++    </div>
++  )
++}
++
++function renderAt(entry: string) {
++  const client = new QueryClient({
++    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
++  })
++  return render(
++    <QueryClientProvider client={client}>
++      <MemoryRouter initialEntries={[entry]}>
++        <LocationProbe />
++        <Routes>
++          <Route path="/library" element={<LibraryView />} />
++          <Route path="/artist/:name" element={<LibraryView />} />
++        </Routes>
++      </MemoryRouter>
++    </QueryClientProvider>
++  )
++}
++
++describe('LibraryView paging and URL state', () => {
++  beforeEach(() => {
++    vi.spyOn(api, 'listPlaylists').mockResolvedValue({ playlists: [] } as never)
++    vi.spyOn(api, 'getLibrary').mockResolvedValue({
++      total: 250,
++      rows: [],
++      archive_path: '',
++      scanning: false,
++    })
++  })
++
++  afterEach(() => {
++    vi.restoreAllMocks()
++  })
++
++  it('opens a URL with settings in it as that view', async () => {
++    renderAt('/library?q=foo&sort=album&dir=desc&page=2&size=50')
++    await waitFor(() => expect(api.getLibrary).toHaveBeenCalled())
++    expect(api.getLibrary).toHaveBeenLastCalledWith(
++      expect.objectContaining({ q: 'foo', sort: 'album', dir: 'desc', offset: 50, limit: 50 })
++    )
++    expect(screen.getByPlaceholderText('artist / album / title / year')).toHaveValue('foo')
++    expect(await screen.findByText(/page 2 of 5/)).toBeInTheDocument()
++  })
++
++  it('pages with next/previous and back/forward moves between pages', async () => {
++    const user = userEvent.setup()
++    renderAt('/library')
++    await screen.findByText(/page 1 of 3/)
++
++    await user.click(screen.getByRole('button', { name: 'next' }))
++    expect(screen.getByTestId('search')).toHaveTextContent('?page=2')
++    await waitFor(() =>
++      expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 100, limit: 100 }))
++    )
++
++    await user.click(screen.getByRole('button', { name: 'next' }))
++    expect(screen.getByTestId('search')).toHaveTextContent('?page=3')
++
++    await user.click(screen.getByRole('button', { name: 'history-back' }))
++    expect(screen.getByTestId('search')).toHaveTextContent('?page=2')
++    expect(await screen.findByText(/page 2 of 3/)).toBeInTheDocument()
++
++    await user.click(screen.getByRole('button', { name: 'history-forward' }))
++    expect(await screen.findByText(/page 3 of 3/)).toBeInTheDocument()
++  })
++
++  it('a new search goes back to page 1 and back restores the old search and page', async () => {
++    const user = userEvent.setup()
++    renderAt('/library?page=3')
++    await screen.findByText(/page 3 of 3/)
++
++    const input = screen.getByPlaceholderText('artist / album / title / year')
++    await user.type(input, 'foo')
++    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?q=foo'), { timeout: 2000 })
++    expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'foo', offset: 0 }))
++
++    await user.click(screen.getByRole('button', { name: 'history-back' }))
++    expect(screen.getByTestId('search')).toHaveTextContent('?page=3')
++    await waitFor(() => expect(input).toHaveValue(''))
++    expect(await screen.findByText(/page 3 of 3/)).toBeInTheDocument()
++  })
++
++  it('changing the sort resets to page 1; page size resets too', async () => {
++    const user = userEvent.setup()
++    renderAt('/library?page=2')
++    await screen.findByText(/page 2 of 3/)
++
++    await user.selectOptions(screen.getByLabelText('sort'), 'title')
++    expect(screen.getByTestId('search')).toHaveTextContent('?sort=title')
++    expect(screen.getByTestId('search')).not.toHaveTextContent('page=')
++
++    await user.click(screen.getByRole('button', { name: 'next' }))
++    await user.selectOptions(screen.getByLabelText('per page'), '250')
++    expect(screen.getByTestId('search')).toHaveTextContent('size=250')
++    expect(screen.getByTestId('search')).not.toHaveTextContent('page=')
++    expect(await screen.findByText(/page 1 of 1/)).toBeInTheDocument()
++  })
++
++  it('a page past the end is replaced by the last page', async () => {
++    renderAt('/library?page=9')
++    expect(await screen.findByText(/page 3 of 3/)).toBeInTheDocument()
++    expect(screen.getByTestId('search')).toHaveTextContent('?page=3')
++  })
++
++  it('editing the artist box on /artist/:name leaves for /library with that filter', async () => {
++    const user = userEvent.setup()
++    renderAt('/artist/Foo')
++    await waitFor(() =>
++      expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ artist: 'Foo' }))
++    )
++    const artist = await screen.findByPlaceholderText('artist contains')
++    await user.clear(artist)
++    await user.type(artist, 'Bar')
++    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('artist=Bar'), { timeout: 2000 })
++    expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ artist: 'Bar' }))
++  })
++})
+diff -ruN a/src/app/ui/src/components/LibraryView.tsx b/src/app/ui/src/components/LibraryView.tsx
+--- a/src/app/ui/src/components/LibraryView.tsx	2026-12-20 02:02:47.049147496 -0500
++++ b/src/app/ui/src/components/LibraryView.tsx	2026-12-20 02:02:47.063657814 -0500
+@@ -6,9 +6,10 @@
+ import { LibraryTabs } from './LibraryBrowse'
+ import { useState, useCallback, useEffect, useRef } from 'react'
+ import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query'
+-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
++import { useNavigate, useParams } from 'react-router-dom'
+ import { api, playlistDisplayName, playlistFileName, type LibraryParams, type LibraryRow } from '@/services/api'
+ import { TrackTable } from './TrackTable'
++import { LibraryPager, pageCount } from './LibraryPager'
+ import { TrackGrid } from './TrackGrid'
+ import { TrackMenu } from './TrackMenu'
+ import { TagEditorDialog } from './TagEditorDialog'
+@@ -19,6 +20,7 @@
+ import { Icon } from './ui/Icon'
+ import { LayoutGrid, List, SortAsc, SortDesc, RefreshCw } from 'lucide-react'
+ import { usePlayerStore } from '@/store/usePlayerStore'
++import { buildLibrarySearch, useLibraryUrlState } from '@/utils/useLibraryUrlState'
+ import { type ToastShowOptions } from '@/components/ui/Toast'
+ import {
+   useSelectedPaths,
+@@ -39,7 +41,8 @@
+ }: LibraryViewProps) {
+   const navigate = useNavigate()
+   const routeParams = useParams<{ name?: string; id?: string }>()
+-  const [searchParams] = useSearchParams()
++  // Everything except the route-param artist/album lives in the URL (U-21).
++  const { state: url, update } = useLibraryUrlState()
+ 
+   // Artist/album filter can arrive either as route params
+   // (`/artist/:name`, `/album/:id`) or as search params (`/library?artist=&album=`).
+@@ -47,32 +50,40 @@
+   // segment); on /artist/:name the name is the artist filter.
+   const isAlbumRoute = routeParams.id != null && routeParams.name == null
+   const isArtistRoute = routeParams.name != null && routeParams.id == null
++  const inRouteMode = isAlbumRoute || isArtistRoute
+ 
+-  let urlArtist = ''
+-  let urlAlbum = ''
++  let routeArtist = ''
++  let routeAlbum = ''
+   if (isArtistRoute) {
+-    urlArtist = routeParams.name
++    routeArtist = routeParams.name ?? ''
+   } else if (isAlbumRoute) {
+-    const [encodedArtist, encodedAlbum] = routeParams.id.split('|', 2)
+-    urlArtist = encodedArtist != null ? decodeURIComponent(encodedArtist) : ''
+-    urlAlbum = encodedAlbum != null ? decodeURIComponent(encodedAlbum) : ''
+-  } else {
+-    urlArtist = searchParams.get('artist') ?? ''
+-    urlAlbum = searchParams.get('album') ?? ''
++    const [encodedArtist, encodedAlbum] = (routeParams.id ?? '').split('|', 2)
++    routeArtist = encodedArtist != null ? decodeURIComponent(encodedArtist) : ''
++    routeAlbum = encodedAlbum != null ? decodeURIComponent(encodedAlbum) : ''
+   }
+ 
+-  const [params, setParams] = useState<LibraryParams>({
+-    sort: 'artist',
+-    dir: 'asc',
+-    offset: 0,
+-    limit: 100,
+-  })
+-  const [query, setQuery] = useState('')
+-  const [artistFilter, setArtistFilter] = useState(urlArtist)
+-  const [albumFilter, setAlbumFilter] = useState(urlAlbum)
+-  const [playlistFilter, setPlaylistFilter] = useState('')
+-  const [advanced, setAdvanced] = useState(Boolean(urlArtist || urlAlbum))
+-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('list')
++  // Committed values drive the query. They are read straight from the URL (or
++  // the route), so back/forward restores them. The inputs below hold what is
++  // being typed; a debounced commit writes it to the URL.
++  const committedQuery = url.q
++  const committedArtist = inRouteMode ? routeArtist : url.artist
++  const committedAlbum = inRouteMode ? routeAlbum : url.album
++  const committedPlaylist = url.playlist
++  const viewMode = url.view
++  const params: LibraryParams = {
++    sort: url.sort,
++    dir: url.dir,
++    offset: (url.page - 1) * url.size,
++    limit: url.size,
++  }
++
++  const [query, setQuery] = useState(committedQuery)
++  const [artistFilter, setArtistFilter] = useState(committedArtist)
++  const [albumFilter, setAlbumFilter] = useState(committedAlbum)
++  const [playlistFilter, setPlaylistFilter] = useState(committedPlaylist)
++  const [advanced, setAdvanced] = useState(
++    Boolean(committedArtist || committedAlbum || committedPlaylist)
++  )
+   const [syncPreviewOpen, setSyncPreviewOpen] = useState(false)
+   const [addSongsOpen, setAddSongsOpen] = useState(false)
+ 
+@@ -83,14 +94,6 @@
+     { value: 'path' as const, label: 'path' },
+   ]
+ 
+-  // Committed (debounced) values that drive the query key. Input state updates
+-  // immediately so typing never remounts the input; the committed copy is what
+-  // the library query watches.
+-  const [committedQuery, setCommittedQuery] = useState('')
+-  const [committedArtist, setCommittedArtist] = useState(urlArtist)
+-  const [committedAlbum, setCommittedAlbum] = useState(urlAlbum)
+-  const [committedPlaylist, setCommittedPlaylist] = useState('')
+-
+   const queryInputRef = useRef<HTMLInputElement>(null)
+   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+   const queryClient = useQueryClient()
+@@ -110,35 +113,63 @@
+     }
+   }, [])
+ 
+-  // Debounced commit of input states -> query key. Typing resets the timer;
+-  // after 250 ms of silence the committed values update and the library query
+-  // fires with the new filters. Enter key commits immediately.
++  // Write typed values to the URL, going back to page 1. A real change pushes a
++  // history entry (so back restores the previous search); no change does nothing.
++  // On /artist/:name or /album/:id, editing the artist or album box leaves that
++  // route for /library with the new filters.
++  const commitValues = (v: { q: string; artist: string; album: string; playlist: string }) => {
++    const changed =
++      v.q !== committedQuery ||
++      v.artist !== committedArtist ||
++      v.album !== committedAlbum ||
++      v.playlist !== committedPlaylist
++    if (!changed) return
++    if (inRouteMode && (v.artist !== routeArtist || v.album !== routeAlbum)) {
++      const search = buildLibrarySearch({ ...url, ...v, page: 1 }).toString()
++      navigate({ pathname: '/library', search: search ? `?${search}` : '' })
++      return
++    }
++    if (inRouteMode) update({ q: v.q, playlist: v.playlist, page: 1 })
++    else update({ ...v, page: 1 })
++  }
++  const commitValuesRef = useRef(commitValues)
++  commitValuesRef.current = commitValues
++
++  // Debounced commit of the inputs: after 250 ms of silence the URL updates and
++  // the library query fires. Enter and the search button commit immediately.
+   useEffect(() => {
+     if (debounceRef.current) {
+       clearTimeout(debounceRef.current)
+     }
+     debounceRef.current = setTimeout(() => {
+-      setCommittedQuery(query)
+-      setCommittedArtist(artistFilter)
+-      setCommittedAlbum(albumFilter)
+-      setCommittedPlaylist(playlistFilter)
+-      setParams((p) => ({ ...p, offset: 0 }))
++      commitValuesRef.current({
++        q: query,
++        artist: artistFilter,
++        album: albumFilter,
++        playlist: playlistFilter,
++      })
+     }, 250)
+     return () => {
+       if (debounceRef.current) clearTimeout(debounceRef.current)
+     }
+   }, [query, artistFilter, albumFilter, playlistFilter])
+ 
+-  // Keep the filters in sync when the URL changes while this view stays mounted
+-  // (e.g. "go to album" from a row while already on /library or /artist/:name).
++  // When the URL changes under us (back/forward, "go to album" from a row) the
++  // inputs follow it. One effect per field so a change to one never overwrites
++  // what is being typed in another.
++  useEffect(() => setQuery(committedQuery), [committedQuery])
++  useEffect(() => {
++    setArtistFilter(committedArtist)
++    if (committedArtist) setAdvanced(true)
++  }, [committedArtist])
+   useEffect(() => {
+-    setArtistFilter(urlArtist)
+-    setAlbumFilter(urlAlbum)
+-    setCommittedArtist(urlArtist)
+-    setCommittedAlbum(urlAlbum)
+-    setParams((p) => ({ ...p, offset: 0 }))
+-    if (urlArtist || urlAlbum) setAdvanced(true)
+-  }, [urlArtist, urlAlbum])
++    setAlbumFilter(committedAlbum)
++    if (committedAlbum) setAdvanced(true)
++  }, [committedAlbum])
++  useEffect(() => {
++    setPlaylistFilter(committedPlaylist)
++    if (committedPlaylist) setAdvanced(true)
++  }, [committedPlaylist])
+ 
+   // Focus query input on mount and when advanced search opens
+   useEffect(() => {
+@@ -146,12 +177,14 @@
+   }, [advanced])
+ 
+   const handleSearch = useCallback(() => {
+-    setCommittedQuery(query)
+-    setCommittedArtist(artistFilter)
+-    setCommittedAlbum(albumFilter)
+-    setCommittedPlaylist(playlistFilter)
+-    setParams((p) => ({ ...p, offset: 0 }))
+-  }, [query, artistFilter, albumFilter, playlistFilter])
++    clearDebounce()
++    commitValuesRef.current({
++      q: query,
++      artist: artistFilter,
++      album: albumFilter,
++      playlist: playlistFilter,
++    })
++  }, [clearDebounce, query, artistFilter, albumFilter, playlistFilter])
+ 
+   const { data, isLoading, error, refetch } = useQuery({
+     queryKey: [
+@@ -180,6 +213,12 @@
+   const tracks: LibraryRow[] = data?.rows ?? []
+   const total = data?.total ?? 0
+ 
++  // A page past the end (a stale link, or the library shrank): go to the last one.
++  const lastPage = pageCount(total, url.size)
++  useEffect(() => {
++    if (data && url.page > lastPage) update({ page: lastPage }, { replace: true })
++  }, [data, url.page, lastPage, update])
++
+   // --- playlists (for add-to-playlist context menu) -------------------------
+   const { data: playlistsData } = useQuery({
+     queryKey: ['playlists'],
+@@ -388,7 +427,7 @@
+                 onClick={handleSelectAll}
+                 disabled={selectedPaths.size === tracks.length}
+               >
+-                select all
++                select page
+               </button>
+               <button className="btn small" onClick={handleCopy}>
+                 copy
+@@ -419,7 +458,7 @@
+           </button>
+           <button
+             className="btn small secondary"
+-            onClick={() => setViewMode(viewMode === 'list' ? 'grid' : 'list')}
++            onClick={() => update({ view: viewMode === 'list' ? 'grid' : 'list' }, { replace: true })}
+             title={`Switch to ${viewMode === 'list' ? 'grid' : 'list'} view`}
+           >
+             <Icon as={viewMode === 'list' ? LayoutGrid : List} size={13} />
+@@ -434,7 +473,7 @@
+               className="btn small secondary"
+               value={params.sort}
+               onChange={(e) => {
+-                setParams((p) => ({ ...p, sort: e.target.value as LibraryParams['sort'], offset: 0 }))
++                update({ sort: e.target.value as LibraryParams['sort'], page: 1 }, { replace: true })
+               }}
+             >
+               {sortOptions.map((o) => (
+@@ -445,7 +484,7 @@
+             </select>
+             <button
+               className="btn small secondary"
+-              onClick={() => setParams((p) => ({ ...p, dir: p.dir === 'asc' ? 'desc' : 'asc', offset: 0 }))}
++              onClick={() => update({ dir: url.dir === 'asc' ? 'desc' : 'asc', page: 1 }, { replace: true })}
+               title={`Sort ${params.dir === 'asc' ? 'descending' : 'ascending'}`}
+             >
+               {params.dir === 'asc' ? <SortAsc size={13} /> : <SortDesc size={13} />}
+@@ -478,7 +517,6 @@
+               }}
+               onKeyPress={(e) => {
+                 if (e.key === 'Enter') {
+-                  clearDebounce()
+                   handleSearch()
+                 }
+               }}
+@@ -498,7 +536,6 @@
+                   }}
+                   onKeyPress={(e) => {
+                     if (e.key === 'Enter') {
+-                      clearDebounce()
+                       handleSearch()
+                     }
+                   }}
+@@ -515,7 +552,6 @@
+                   }}
+                   onKeyPress={(e) => {
+                     if (e.key === 'Enter') {
+-                      clearDebounce()
+                       handleSearch()
+                     }
+                   }}
+@@ -550,7 +586,7 @@
+                   setArtistFilter('')
+                   setAlbumFilter('')
+                   setPlaylistFilter('')
+-                  setParams((p) => ({ ...p, offset: 0 }))
++                  commitValuesRef.current({ q: '', artist: '', album: '', playlist: '' })
+                 }}
+               >
+                 clear
+@@ -634,11 +670,19 @@
+         )}
+       </div>
+ 
+-      {total > tracks.length && (
+-        <div className="muted" style={{ textAlign: 'center', padding: 8 }}>
+-          showing {tracks.length} of {total} tracks
+-        </div>
+-      )}
++      <LibraryPager
++        page={url.page}
++        size={url.size}
++        total={total}
++        onPage={(page) => {
++          clearSelection()
++          update({ page })
++        }}
++        onSize={(size) => {
++          clearSelection()
++          update({ size, page: 1 }, { replace: true })
++        }}
++      />
+ 
+       {/* tag editor dialog */}
+       {editTagsPath && editTagsTrack && (
+diff -ruN a/src/app/ui/src/index.css b/src/app/ui/src/index.css
+--- a/src/app/ui/src/index.css	2026-12-20 02:02:47.049527432 -0500
++++ b/src/app/ui/src/index.css	2026-12-20 02:02:47.065733774 -0500
+@@ -1426,3 +1426,13 @@
+   padding: 4px 8px;
+   font-size: 12px;
+ }
++
++/* Library pager (U-20) */
++.library-pager {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  justify-content: center;
++  gap: 10px;
++  padding: 10px 8px;
++}
+diff -ruN a/src/app/ui/src/utils/useLibraryUrlState.test.ts b/src/app/ui/src/utils/useLibraryUrlState.test.ts
+--- a/src/app/ui/src/utils/useLibraryUrlState.test.ts	1969-12-31 19:00:00.000000000 -0500
++++ b/src/app/ui/src/utils/useLibraryUrlState.test.ts	2026-12-20 02:02:47.067489801 -0500
+@@ -0,0 +1,53 @@
++import { describe, it, expect } from 'vitest'
++import {
++  buildLibrarySearch,
++  LIBRARY_DEFAULTS,
++  parseLibrarySearch,
++  type LibraryUrlState,
++} from './useLibraryUrlState'
++
++const parse = (s: string) => parseLibrarySearch(new URLSearchParams(s))
++
++describe('library URL state', () => {
++  it('an empty URL gives the defaults', () => {
++    expect(parse('')).toEqual(LIBRARY_DEFAULTS)
++  })
++
++  it('defaults are left out of the URL', () => {
++    expect(buildLibrarySearch(LIBRARY_DEFAULTS).toString()).toBe('')
++    expect(buildLibrarySearch({ ...LIBRARY_DEFAULTS, q: 'foo', page: 3 }).toString()).toBe('q=foo&page=3')
++  })
++
++  it('round-trips every field', () => {
++    const state: LibraryUrlState = {
++      q: 'a & b',
++      sort: 'album',
++      dir: 'desc',
++      page: 4,
++      size: 250,
++      artist: 'AC/DC',
++      album: 'Back in Black',
++      playlist: 'none',
++      view: 'grid',
++    }
++    expect(parse(buildLibrarySearch(state).toString())).toEqual(state)
++  })
++
++  it('falls back to defaults for unreadable values', () => {
++    const s = parse('sort=bogus&dir=up&page=0&size=7&view=cards')
++    expect(s.sort).toBe('artist')
++    expect(s.dir).toBe('asc')
++    expect(s.page).toBe(1)
++    expect(s.size).toBe(100)
++    expect(s.view).toBe('list')
++    expect(parse('page=2.5').page).toBe(1)
++    expect(parse('page=abc').page).toBe(1)
++  })
++
++  it('keeps params it does not own', () => {
++    const out = buildLibrarySearch({ ...LIBRARY_DEFAULTS, q: 'x' }, new URLSearchParams('other=1&page=9'))
++    expect(out.get('other')).toBe('1')
++    expect(out.get('q')).toBe('x')
++    expect(out.has('page')).toBe(false)
++  })
++})
+diff -ruN a/src/app/ui/src/utils/useLibraryUrlState.ts b/src/app/ui/src/utils/useLibraryUrlState.ts
+--- a/src/app/ui/src/utils/useLibraryUrlState.ts	1969-12-31 19:00:00.000000000 -0500
++++ b/src/app/ui/src/utils/useLibraryUrlState.ts	2026-12-20 02:02:47.068971360 -0500
+@@ -0,0 +1,102 @@
++import { useCallback, useMemo } from 'react'
++import { useSearchParams } from 'react-router-dom'
++
++/**
++ * The library's search, sort, paging and view settings, kept in the URL
++ * (`/library?q=foo&sort=album&page=3`) so back/forward and a copied link
++ * restore them. Defaults are left out of the URL, and anything unreadable
++ * falls back to its default, so a hand-edited URL can't break the page.
++ *
++ * Route-param modes (`/album/:id`, `/artist/:name`) keep their artist/album in
++ * the path; they use the same hook for everything else.
++ */
++
++export const PAGE_SIZES = [50, 100, 250, 500] as const
++export const DEFAULT_PAGE_SIZE = 100
++
++export const SORT_KEYS = ['artist', 'album', 'title', 'path'] as const
++export type LibrarySort = (typeof SORT_KEYS)[number]
++
++export interface LibraryUrlState {
++  q: string
++  sort: LibrarySort
++  dir: 'asc' | 'desc'
++  /** 1-based */
++  page: number
++  size: number
++  artist: string
++  album: string
++  playlist: string
++  view: 'list' | 'grid'
++}
++
++export const LIBRARY_DEFAULTS: LibraryUrlState = {
++  q: '',
++  sort: 'artist',
++  dir: 'asc',
++  page: 1,
++  size: DEFAULT_PAGE_SIZE,
++  artist: '',
++  album: '',
++  playlist: '',
++  view: 'list',
++}
++
++const KEYS = ['q', 'sort', 'dir', 'page', 'size', 'artist', 'album', 'playlist', 'view'] as const
++
++export function parseLibrarySearch(sp: URLSearchParams): LibraryUrlState {
++  const sort = sp.get('sort')
++  const dir = sp.get('dir')
++  const size = Number(sp.get('size'))
++  const page = Number(sp.get('page'))
++  const view = sp.get('view')
++  return {
++    q: sp.get('q') ?? '',
++    sort: (SORT_KEYS as readonly string[]).includes(sort ?? '') ? (sort as LibrarySort) : LIBRARY_DEFAULTS.sort,
++    dir: dir === 'desc' ? 'desc' : 'asc',
++    page: Number.isInteger(page) && page >= 1 ? page : 1,
++    size: (PAGE_SIZES as readonly number[]).includes(size) ? size : DEFAULT_PAGE_SIZE,
++    artist: sp.get('artist') ?? '',
++    album: sp.get('album') ?? '',
++    playlist: sp.get('playlist') ?? '',
++    view: view === 'grid' ? 'grid' : 'list',
++  }
++}
++
++/** Write `state` into a copy of `base`, leaving other params alone and omitting defaults. */
++export function buildLibrarySearch(
++  state: LibraryUrlState,
++  base: URLSearchParams = new URLSearchParams()
++): URLSearchParams {
++  const next = new URLSearchParams(base)
++  for (const k of KEYS) next.delete(k)
++  for (const k of KEYS) {
++    const v = state[k]
++    if (v !== LIBRARY_DEFAULTS[k] && v !== '') next.set(k, String(v))
++  }
++  return next
++}
++
++export interface SetLibraryOptions {
++  /** Replace the current history entry instead of adding one. */
++  replace?: boolean
++}
++
++export function useLibraryUrlState() {
++  const [searchParams, setSearchParams] = useSearchParams()
++  const raw = searchParams.toString()
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  const state = useMemo(() => parseLibrarySearch(searchParams), [raw])
++
++  const update = useCallback(
++    (patch: Partial<LibraryUrlState>, opts: SetLibraryOptions = {}) => {
++      setSearchParams(
++        (prev) => buildLibrarySearch({ ...parseLibrarySearch(prev), ...patch }, prev),
++        { replace: opts.replace ?? false }
++      )
++    },
++    [setSearchParams]
++  )
++
++  return { state, update }
++}

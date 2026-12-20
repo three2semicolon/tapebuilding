@@ -6,9 +6,10 @@
 import { LibraryTabs } from './LibraryBrowse'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery, keepPreviousData, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { api, playlistDisplayName, playlistFileName, type LibraryParams, type LibraryRow } from '@/services/api'
 import { TrackTable } from './TrackTable'
+import { LibraryPager, pageCount } from './LibraryPager'
 import { TrackGrid } from './TrackGrid'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
@@ -19,6 +20,7 @@ import { SyncPreviewPanel } from './SyncPreviewPanel'
 import { Icon } from './ui/Icon'
 import { LayoutGrid, List, SortAsc, SortDesc, RefreshCw } from 'lucide-react'
 import { usePlayerStore } from '@/store/usePlayerStore'
+import { buildLibrarySearch, useLibraryUrlState } from '@/utils/useLibraryUrlState'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 import {
   useSelectedPaths,
@@ -39,7 +41,8 @@ export function LibraryView({
 }: LibraryViewProps) {
   const navigate = useNavigate()
   const routeParams = useParams<{ name?: string; id?: string }>()
-  const [searchParams] = useSearchParams()
+  // Everything except the route-param artist/album lives in the URL (U-21).
+  const { state: url, update } = useLibraryUrlState()
 
   // Artist/album filter can arrive either as route params
   // (`/artist/:name`, `/album/:id`) or as search params (`/library?artist=&album=`).
@@ -47,32 +50,40 @@ export function LibraryView({
   // segment); on /artist/:name the name is the artist filter.
   const isAlbumRoute = routeParams.id != null && routeParams.name == null
   const isArtistRoute = routeParams.name != null && routeParams.id == null
+  const inRouteMode = isAlbumRoute || isArtistRoute
 
-  let urlArtist = ''
-  let urlAlbum = ''
+  let routeArtist = ''
+  let routeAlbum = ''
   if (isArtistRoute) {
-    urlArtist = routeParams.name
+    routeArtist = routeParams.name ?? ''
   } else if (isAlbumRoute) {
-    const [encodedArtist, encodedAlbum] = routeParams.id.split('|', 2)
-    urlArtist = encodedArtist != null ? decodeURIComponent(encodedArtist) : ''
-    urlAlbum = encodedAlbum != null ? decodeURIComponent(encodedAlbum) : ''
-  } else {
-    urlArtist = searchParams.get('artist') ?? ''
-    urlAlbum = searchParams.get('album') ?? ''
+    const [encodedArtist, encodedAlbum] = (routeParams.id ?? '').split('|', 2)
+    routeArtist = encodedArtist != null ? decodeURIComponent(encodedArtist) : ''
+    routeAlbum = encodedAlbum != null ? decodeURIComponent(encodedAlbum) : ''
   }
 
-  const [params, setParams] = useState<LibraryParams>({
-    sort: 'artist',
-    dir: 'asc',
-    offset: 0,
-    limit: 100,
-  })
-  const [query, setQuery] = useState('')
-  const [artistFilter, setArtistFilter] = useState(urlArtist)
-  const [albumFilter, setAlbumFilter] = useState(urlAlbum)
-  const [playlistFilter, setPlaylistFilter] = useState('')
-  const [advanced, setAdvanced] = useState(Boolean(urlArtist || urlAlbum))
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('list')
+  // Committed values drive the query. They are read straight from the URL (or
+  // the route), so back/forward restores them. The inputs below hold what is
+  // being typed; a debounced commit writes it to the URL.
+  const committedQuery = url.q
+  const committedArtist = inRouteMode ? routeArtist : url.artist
+  const committedAlbum = inRouteMode ? routeAlbum : url.album
+  const committedPlaylist = url.playlist
+  const viewMode = url.view
+  const params: LibraryParams = {
+    sort: url.sort,
+    dir: url.dir,
+    offset: (url.page - 1) * url.size,
+    limit: url.size,
+  }
+
+  const [query, setQuery] = useState(committedQuery)
+  const [artistFilter, setArtistFilter] = useState(committedArtist)
+  const [albumFilter, setAlbumFilter] = useState(committedAlbum)
+  const [playlistFilter, setPlaylistFilter] = useState(committedPlaylist)
+  const [advanced, setAdvanced] = useState(
+    Boolean(committedArtist || committedAlbum || committedPlaylist)
+  )
   const [syncPreviewOpen, setSyncPreviewOpen] = useState(false)
   const [addSongsOpen, setAddSongsOpen] = useState(false)
 
@@ -82,14 +93,6 @@ export function LibraryView({
     { value: 'title' as const, label: 'title' },
     { value: 'path' as const, label: 'path' },
   ]
-
-  // Committed (debounced) values that drive the query key. Input state updates
-  // immediately so typing never remounts the input; the committed copy is what
-  // the library query watches.
-  const [committedQuery, setCommittedQuery] = useState('')
-  const [committedArtist, setCommittedArtist] = useState(urlArtist)
-  const [committedAlbum, setCommittedAlbum] = useState(urlAlbum)
-  const [committedPlaylist, setCommittedPlaylist] = useState('')
 
   const queryInputRef = useRef<HTMLInputElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -110,35 +113,63 @@ export function LibraryView({
     }
   }, [])
 
-  // Debounced commit of input states -> query key. Typing resets the timer;
-  // after 250 ms of silence the committed values update and the library query
-  // fires with the new filters. Enter key commits immediately.
+  // Write typed values to the URL, going back to page 1. A real change pushes a
+  // history entry (so back restores the previous search); no change does nothing.
+  // On /artist/:name or /album/:id, editing the artist or album box leaves that
+  // route for /library with the new filters.
+  const commitValues = (v: { q: string; artist: string; album: string; playlist: string }) => {
+    const changed =
+      v.q !== committedQuery ||
+      v.artist !== committedArtist ||
+      v.album !== committedAlbum ||
+      v.playlist !== committedPlaylist
+    if (!changed) return
+    if (inRouteMode && (v.artist !== routeArtist || v.album !== routeAlbum)) {
+      const search = buildLibrarySearch({ ...url, ...v, page: 1 }).toString()
+      navigate({ pathname: '/library', search: search ? `?${search}` : '' })
+      return
+    }
+    if (inRouteMode) update({ q: v.q, playlist: v.playlist, page: 1 })
+    else update({ ...v, page: 1 })
+  }
+  const commitValuesRef = useRef(commitValues)
+  commitValuesRef.current = commitValues
+
+  // Debounced commit of the inputs: after 250 ms of silence the URL updates and
+  // the library query fires. Enter and the search button commit immediately.
   useEffect(() => {
     if (debounceRef.current) {
       clearTimeout(debounceRef.current)
     }
     debounceRef.current = setTimeout(() => {
-      setCommittedQuery(query)
-      setCommittedArtist(artistFilter)
-      setCommittedAlbum(albumFilter)
-      setCommittedPlaylist(playlistFilter)
-      setParams((p) => ({ ...p, offset: 0 }))
+      commitValuesRef.current({
+        q: query,
+        artist: artistFilter,
+        album: albumFilter,
+        playlist: playlistFilter,
+      })
     }, 250)
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
   }, [query, artistFilter, albumFilter, playlistFilter])
 
-  // Keep the filters in sync when the URL changes while this view stays mounted
-  // (e.g. "go to album" from a row while already on /library or /artist/:name).
+  // When the URL changes under us (back/forward, "go to album" from a row) the
+  // inputs follow it. One effect per field so a change to one never overwrites
+  // what is being typed in another.
+  useEffect(() => setQuery(committedQuery), [committedQuery])
   useEffect(() => {
-    setArtistFilter(urlArtist)
-    setAlbumFilter(urlAlbum)
-    setCommittedArtist(urlArtist)
-    setCommittedAlbum(urlAlbum)
-    setParams((p) => ({ ...p, offset: 0 }))
-    if (urlArtist || urlAlbum) setAdvanced(true)
-  }, [urlArtist, urlAlbum])
+    setArtistFilter(committedArtist)
+    if (committedArtist) setAdvanced(true)
+  }, [committedArtist])
+  useEffect(() => {
+    setAlbumFilter(committedAlbum)
+    if (committedAlbum) setAdvanced(true)
+  }, [committedAlbum])
+  useEffect(() => {
+    setPlaylistFilter(committedPlaylist)
+    if (committedPlaylist) setAdvanced(true)
+  }, [committedPlaylist])
 
   // Focus query input on mount and when advanced search opens
   useEffect(() => {
@@ -146,12 +177,14 @@ export function LibraryView({
   }, [advanced])
 
   const handleSearch = useCallback(() => {
-    setCommittedQuery(query)
-    setCommittedArtist(artistFilter)
-    setCommittedAlbum(albumFilter)
-    setCommittedPlaylist(playlistFilter)
-    setParams((p) => ({ ...p, offset: 0 }))
-  }, [query, artistFilter, albumFilter, playlistFilter])
+    clearDebounce()
+    commitValuesRef.current({
+      q: query,
+      artist: artistFilter,
+      album: albumFilter,
+      playlist: playlistFilter,
+    })
+  }, [clearDebounce, query, artistFilter, albumFilter, playlistFilter])
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [
@@ -179,6 +212,12 @@ export function LibraryView({
 
   const tracks: LibraryRow[] = data?.rows ?? []
   const total = data?.total ?? 0
+
+  // A page past the end (a stale link, or the library shrank): go to the last one.
+  const lastPage = pageCount(total, url.size)
+  useEffect(() => {
+    if (data && url.page > lastPage) update({ page: lastPage }, { replace: true })
+  }, [data, url.page, lastPage, update])
 
   // --- playlists (for add-to-playlist context menu) -------------------------
   const { data: playlistsData } = useQuery({
@@ -388,7 +427,7 @@ export function LibraryView({
                 onClick={handleSelectAll}
                 disabled={selectedPaths.size === tracks.length}
               >
-                select all
+                select page
               </button>
               <button className="btn small" onClick={handleCopy}>
                 copy
@@ -419,7 +458,7 @@ export function LibraryView({
           </button>
           <button
             className="btn small secondary"
-            onClick={() => setViewMode(viewMode === 'list' ? 'grid' : 'list')}
+            onClick={() => update({ view: viewMode === 'list' ? 'grid' : 'list' }, { replace: true })}
             title={`Switch to ${viewMode === 'list' ? 'grid' : 'list'} view`}
           >
             <Icon as={viewMode === 'list' ? LayoutGrid : List} size={13} />
@@ -434,7 +473,7 @@ export function LibraryView({
               className="btn small secondary"
               value={params.sort}
               onChange={(e) => {
-                setParams((p) => ({ ...p, sort: e.target.value as LibraryParams['sort'], offset: 0 }))
+                update({ sort: e.target.value as LibraryParams['sort'], page: 1 }, { replace: true })
               }}
             >
               {sortOptions.map((o) => (
@@ -445,7 +484,7 @@ export function LibraryView({
             </select>
             <button
               className="btn small secondary"
-              onClick={() => setParams((p) => ({ ...p, dir: p.dir === 'asc' ? 'desc' : 'asc', offset: 0 }))}
+              onClick={() => update({ dir: url.dir === 'asc' ? 'desc' : 'asc', page: 1 }, { replace: true })}
               title={`Sort ${params.dir === 'asc' ? 'descending' : 'ascending'}`}
             >
               {params.dir === 'asc' ? <SortAsc size={13} /> : <SortDesc size={13} />}
@@ -478,7 +517,6 @@ export function LibraryView({
               }}
               onKeyPress={(e) => {
                 if (e.key === 'Enter') {
-                  clearDebounce()
                   handleSearch()
                 }
               }}
@@ -498,7 +536,6 @@ export function LibraryView({
                   }}
                   onKeyPress={(e) => {
                     if (e.key === 'Enter') {
-                      clearDebounce()
                       handleSearch()
                     }
                   }}
@@ -515,7 +552,6 @@ export function LibraryView({
                   }}
                   onKeyPress={(e) => {
                     if (e.key === 'Enter') {
-                      clearDebounce()
                       handleSearch()
                     }
                   }}
@@ -550,7 +586,7 @@ export function LibraryView({
                   setArtistFilter('')
                   setAlbumFilter('')
                   setPlaylistFilter('')
-                  setParams((p) => ({ ...p, offset: 0 }))
+                  commitValuesRef.current({ q: '', artist: '', album: '', playlist: '' })
                 }}
               >
                 clear
@@ -634,11 +670,19 @@ export function LibraryView({
         )}
       </div>
 
-      {total > tracks.length && (
-        <div className="muted" style={{ textAlign: 'center', padding: 8 }}>
-          showing {tracks.length} of {total} tracks
-        </div>
-      )}
+      <LibraryPager
+        page={url.page}
+        size={url.size}
+        total={total}
+        onPage={(page) => {
+          clearSelection()
+          update({ page })
+        }}
+        onSize={(size) => {
+          clearSelection()
+          update({ size, page: 1 }, { replace: true })
+        }}
+      />
 
       {/* tag editor dialog */}
       {editTagsPath && editTagsTrack && (
