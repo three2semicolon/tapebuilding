@@ -14,7 +14,7 @@ import { useSearchParams } from 'react-router-dom'
 export const PAGE_SIZES = [50, 100, 250, 500] as const
 export const DEFAULT_PAGE_SIZE = 100
 
-export const SORT_KEYS = ['artist', 'album', 'title', 'path'] as const
+export const SORT_KEYS = ['artist', 'album', 'title', 'path', 'year'] as const
 export type LibrarySort = (typeof SORT_KEYS)[number]
 
 export interface LibraryUrlState {
@@ -27,6 +27,8 @@ export interface LibraryUrlState {
   artist: string
   album: string
   playlist: string
+  /** "1994", "1990-1999" or "1990s"; sent to the backend as typed */
+  year: string
   view: 'list' | 'grid'
 }
 
@@ -39,10 +41,11 @@ export const LIBRARY_DEFAULTS: LibraryUrlState = {
   artist: '',
   album: '',
   playlist: '',
+  year: '',
   view: 'list',
 }
 
-const KEYS = ['q', 'sort', 'dir', 'page', 'size', 'artist', 'album', 'playlist', 'view'] as const
+const KEYS = ['q', 'sort', 'dir', 'page', 'size', 'artist', 'album', 'playlist', 'year', 'view'] as const
 
 export function parseLibrarySearch(sp: URLSearchParams): LibraryUrlState {
   const sort = sp.get('sort')
@@ -59,6 +62,7 @@ export function parseLibrarySearch(sp: URLSearchParams): LibraryUrlState {
     artist: sp.get('artist') ?? '',
     album: sp.get('album') ?? '',
     playlist: sp.get('playlist') ?? '',
+    year: sp.get('year') ?? '',
     view: view === 'grid' ? 'grid' : 'list',
   }
 }

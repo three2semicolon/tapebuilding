@@ -202,3 +202,49 @@ describe('LibraryView paging and URL state', () => {
     expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ artist: 'Bar' }))
   })
 })
+
+describe('LibraryView year', () => {
+  beforeEach(() => {
+    vi.spyOn(api, 'listPlaylists').mockResolvedValue({ playlists: [] } as never)
+    vi.spyOn(api, 'getLibrary').mockResolvedValue({
+      total: 1,
+      rows: [
+        {
+          path: '/c/a.mp3', crate_rel: 'albums/a.mp3', artist: 'A', albumartist: 'A', album: 'One',
+          title: 'x', track: 1, disc: 1, year: 1994, length: 60, url: '/files/a.mp3',
+        },
+      ],
+      archive_path: '',
+      scanning: false,
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('sorts by year, and the sort goes in the URL', async () => {
+    const user = userEvent.setup()
+    renderAt('/library')
+    await user.selectOptions(screen.getByLabelText('sort'), 'year')
+    expect(screen.getByTestId('search')).toHaveTextContent('?sort=year')
+    await waitFor(() =>
+      expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'year' }))
+    )
+  })
+
+  it('a year in the URL opens the filter and is sent to the API', async () => {
+    renderAt('/library?year=1990s')
+    await waitFor(() =>
+      expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ year: '1990s' }))
+    )
+    expect(await screen.findByPlaceholderText('1994, 1990-1999 or 1990s')).toHaveValue('1990s')
+  })
+
+  it('typing a year commits to the URL and shows the year column', async () => {
+    const user = userEvent.setup()
+    renderAt('/library')
+    await user.click(screen.getByRole('button', { name: 'advanced search' }))
+    await user.type(screen.getByPlaceholderText('1994, 1990-1999 or 1990s'), '1994')
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('year=1994'), { timeout: 2000 })
+    expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ year: '1994', offset: 0 }))
+    expect(screen.getByText('Year')).toBeInTheDocument()
+  })
+})

@@ -16,7 +16,7 @@ import os
 from app.services.dedupe import DedupeError, resolve_group, undo_dedupe
 from app.services.guard import confine, resolve_in, resolve_track_in
 from app.services.journaled import journaled_move, journaled_tag
-from app.services.library_index import default_index as _lib_index
+from app.services.library_index import _year_of, default_index as _lib_index
 from app.services.membership import build_index, invalidate_index as invalidate_membership
 from lib.paths import archive_path, path_key, strict_crate_root
 from lib.tags import find_duplicates, read_cover, read_tags
@@ -83,7 +83,7 @@ def library_status():
 def library(q: str = "", artist: str = "", album: str = "",
             playlist: str = "", min_playlists: int = 1,
             sort: str = "artist", dir: str = "asc",
-            offset: int = 0, limit: int = 50, qa: str = ""):
+            offset: int = 0, limit: int = 50, qa: str = "", year: str = ""):
     """paged, filterable, sortable view of the crate index.
 
     query params:
@@ -93,7 +93,8 @@ def library(q: str = "", artist: str = "", album: str = "",
       playlist       <name> -> only tracks in that playlist;
                      "none" -> only tracks in no playlist
       min_playlists  only tracks in at least N playlists
-      sort           artist|album|title|path
+      sort           artist|album|title|path|year (no-year tracks go last)
+      year           "1994", a range "1990-1999" or a decade "1990s"
       dir            asc|desc
       offset/limit   paging
       qa             quality filter: "missing-album" (blank album),
@@ -117,7 +118,7 @@ def library(q: str = "", artist: str = "", album: str = "",
         min_playlists=min_playlists,
         sort=sort, dir=dir, offset=offset, limit=limit,
         membership=membership,
-        qa=qa,
+        qa=qa, year=year,
     )
     result["rows"] = _add_url(result.get("rows", []))
     # attach each track's playlist membership so the UI can skip the
@@ -153,14 +154,18 @@ def library_albums():
             # first track's crate-relative path doubles as the cover reference
             # (the UI feeds it to /api/library/cover)
             g = groups[key] = {
-                "artist": aa, "album": al, "tracks": 0,
+                "artist": aa, "album": al, "tracks": 0, "year": 0,
                 "cover": _crate_rel(r.get("path", ""), root),
             }
         g["tracks"] += 1
+        y = _year_of(r)
+        if y and (not g["year"] or y < g["year"]):
+            g["year"] = y  # earliest year on the album's tracks
 
     albums = [
         {"id": _album_id(g["artist"], g["album"]), "name": g["album"],
-         "artist": g["artist"], "track_count": g["tracks"], "cover": g["cover"]}
+         "artist": g["artist"], "track_count": g["tracks"], "cover": g["cover"],
+         "year": g["year"]}
         for g in groups.values()
     ]
     albums.sort(key=lambda a: ((a["artist"] or "").lower(), (a["name"] or "").lower()))

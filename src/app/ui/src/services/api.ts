@@ -226,6 +226,7 @@ export const api = {
     if (params?.artist) qs.set('artist', params.artist)
     if (params?.album) qs.set('album', params.album)
     if (params?.playlist) qs.set('playlist', params.playlist)
+    if (params?.year) qs.set('year', params.year)
     if (params?.qa) qs.set('qa', params.qa)
     if (params?.minPlaylists !== undefined) qs.set('min_playlists', String(params.minPlaylists))
     if (params?.sort) qs.set('sort', params.sort)
@@ -447,9 +448,11 @@ export interface LibraryParams {
   artist?: string
   album?: string
   playlist?: string
+  /** "1994", a range "1990-1999" or a decade "1990s" */
+  year?: string
   qa?: 'missing-album' | 'missing-albumartist' | 'missing-metadata'
   minPlaylists?: number
-  sort?: 'artist' | 'album' | 'title' | 'path'
+  sort?: 'artist' | 'album' | 'title' | 'path' | 'year'
   dir?: 'asc' | 'desc'
   offset?: number
   limit?: number
@@ -493,6 +496,8 @@ export interface Album {
   track_count: number
   /** crate-relative path of a track to pull cover art from */
   cover?: string
+  /** earliest year tag on the album's tracks; 0 or absent when untagged */
+  year?: number
 }
 
 export interface Artist {

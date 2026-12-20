@@ -69,6 +69,7 @@ export function LibraryView({
   const committedArtist = inRouteMode ? routeArtist : url.artist
   const committedAlbum = inRouteMode ? routeAlbum : url.album
   const committedPlaylist = url.playlist
+  const committedYear = url.year
   const viewMode = url.view
   const params: LibraryParams = {
     sort: url.sort,
@@ -81,8 +82,9 @@ export function LibraryView({
   const [artistFilter, setArtistFilter] = useState(committedArtist)
   const [albumFilter, setAlbumFilter] = useState(committedAlbum)
   const [playlistFilter, setPlaylistFilter] = useState(committedPlaylist)
+  const [yearFilter, setYearFilter] = useState(committedYear)
   const [advanced, setAdvanced] = useState(
-    Boolean(committedArtist || committedAlbum || committedPlaylist)
+    Boolean(committedArtist || committedAlbum || committedPlaylist || committedYear)
   )
   const [syncPreviewOpen, setSyncPreviewOpen] = useState(false)
   const [addSongsOpen, setAddSongsOpen] = useState(false)
@@ -91,6 +93,7 @@ export function LibraryView({
     { value: 'artist' as const, label: 'artist' },
     { value: 'album' as const, label: 'album' },
     { value: 'title' as const, label: 'title' },
+    { value: 'year' as const, label: 'year' },
     { value: 'path' as const, label: 'path' },
   ]
 
@@ -117,19 +120,20 @@ export function LibraryView({
   // history entry (so back restores the previous search); no change does nothing.
   // On /artist/:name or /album/:id, editing the artist or album box leaves that
   // route for /library with the new filters.
-  const commitValues = (v: { q: string; artist: string; album: string; playlist: string }) => {
+  const commitValues = (v: { q: string; artist: string; album: string; playlist: string; year: string }) => {
     const changed =
       v.q !== committedQuery ||
       v.artist !== committedArtist ||
       v.album !== committedAlbum ||
-      v.playlist !== committedPlaylist
+      v.playlist !== committedPlaylist ||
+      v.year !== committedYear
     if (!changed) return
     if (inRouteMode && (v.artist !== routeArtist || v.album !== routeAlbum)) {
       const search = buildLibrarySearch({ ...url, ...v, page: 1 }).toString()
       navigate({ pathname: '/library', search: search ? `?${search}` : '' })
       return
     }
-    if (inRouteMode) update({ q: v.q, playlist: v.playlist, page: 1 })
+    if (inRouteMode) update({ q: v.q, playlist: v.playlist, year: v.year, page: 1 })
     else update({ ...v, page: 1 })
   }
   const commitValuesRef = useRef(commitValues)
@@ -147,12 +151,13 @@ export function LibraryView({
         artist: artistFilter,
         album: albumFilter,
         playlist: playlistFilter,
+        year: yearFilter,
       })
     }, 250)
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current)
     }
-  }, [query, artistFilter, albumFilter, playlistFilter])
+  }, [query, artistFilter, albumFilter, playlistFilter, yearFilter])
 
   // When the URL changes under us (back/forward, "go to album" from a row) the
   // inputs follow it. One effect per field so a change to one never overwrites
@@ -171,6 +176,11 @@ export function LibraryView({
     if (committedPlaylist) setAdvanced(true)
   }, [committedPlaylist])
 
+  useEffect(() => {
+    setYearFilter(committedYear)
+    if (committedYear) setAdvanced(true)
+  }, [committedYear])
+
   // Focus query input on mount and when advanced search opens
   useEffect(() => {
     queryInputRef.current?.focus()
@@ -183,8 +193,9 @@ export function LibraryView({
       artist: artistFilter,
       album: albumFilter,
       playlist: playlistFilter,
+      year: yearFilter,
     })
-  }, [clearDebounce, query, artistFilter, albumFilter, playlistFilter])
+  }, [clearDebounce, query, artistFilter, albumFilter, playlistFilter, yearFilter])
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [
@@ -194,6 +205,7 @@ export function LibraryView({
       committedArtist,
       committedAlbum,
       committedPlaylist,
+      committedYear,
     ],
     queryFn: () =>
       api.getLibrary({
@@ -201,6 +213,7 @@ export function LibraryView({
         artist: committedArtist || undefined,
         album: committedAlbum || undefined,
         playlist: committedPlaylist || undefined,
+        year: committedYear || undefined,
         minPlaylists: 1,
         sort: params.sort,
         dir: params.dir,
@@ -558,6 +571,20 @@ export function LibraryView({
                 />
               </div>
               <div className="form-row">
+                <label>year</label>
+                <input
+                  id="f-year"
+                  placeholder="1994, 1990-1999 or 1990s"
+                  value={yearFilter}
+                  onChange={(e) => {
+                    setYearFilter(e.target.value)
+                  }}
+                  onKeyPress={(e) => {
+                    if (e.key === 'Enter') handleSearch()
+                  }}
+                />
+              </div>
+              <div className="form-row">
                 <label>playlist</label>
                 <select
                   id="f-playlist"
@@ -586,7 +613,8 @@ export function LibraryView({
                   setArtistFilter('')
                   setAlbumFilter('')
                   setPlaylistFilter('')
-                  commitValuesRef.current({ q: '', artist: '', album: '', playlist: '' })
+                  setYearFilter('')
+                  commitValuesRef.current({ q: '', artist: '', album: '', playlist: '', year: '' })
                 }}
               >
                 clear
@@ -632,6 +660,7 @@ export function LibraryView({
           />
         ) : (
           <TrackTable
+            showYear
             tracks={tracks}
             selected={Array.from(selectedPaths)}
             onSelectionChange={(paths) => {

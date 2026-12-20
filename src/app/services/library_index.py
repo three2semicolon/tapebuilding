@@ -9,10 +9,40 @@ index covers albums/, singles/ AND soundtracks/ (which scan_audio's default
 subdirs=('albums','singles') misses).
 """
 
+import re
 from threading import RLock
 
 from lib.catalog.indexer import refresh_index as _refresh_index
 from lib.paths import archive_path, exports_dir, path_key
+
+
+def _year_of(row):
+    """the row's year as an int, 0 when missing or not a number (an index
+    cache written before years were stored has no ``year`` at all)."""
+    try:
+        return int(row.get("year") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def parse_year_filter(spec):
+    """``"1994"`` -> (1994, 1994); ``"1990-1999"`` -> (1990, 1999) (either order);
+    ``"1990s"`` -> (1990, 1999). Anything else -> None (no filter)."""
+    spec = (spec or "").strip().lower()
+    if not spec:
+        return None
+    m = re.fullmatch(r"(\d{4})", spec)
+    if m:
+        return int(m[1]), int(m[1])
+    m = re.fullmatch(r"(\d{3})0s", spec)
+    if m:
+        lo = int(m[1]) * 10
+        return lo, lo + 9
+    m = re.fullmatch(r"(\d{4})\s*-\s*(\d{4})", spec)
+    if m:
+        a, b = int(m[1]), int(m[2])
+        return min(a, b), max(a, b)
+    return None
 
 
 class LibraryIndex:
@@ -91,7 +121,7 @@ class LibraryIndex:
 
     def rows(self, q="", artist="", album="", playlist=None, min_playlists=1,
              sort="artist", dir="asc", offset=0, limit=50, membership=None,
-             qa=""):
+             qa="", year=""):
         """filter/sort/page the in-memory rows.
 
         playlist="none" -> rows not in any playlist
@@ -100,9 +130,13 @@ class LibraryIndex:
         qa             quality filter: "missing-album" (blank album),
                        "missing-albumartist" (blank albumartist),
                        "missing-metadata" (blank album or albumartist)
+        year           "1994", a range "1990-1999" or a decade "1990s"; an
+                       unreadable value is ignored. Tracks with no year tag
+                       never match.
         membership: path_key -> [playlist names] (from the membership index)
         """
         rows, _, _, _ = self._snapshot()
+        year_range = parse_year_filter(year)
 
         ql = q.lower()
         filtered = []
@@ -118,6 +152,10 @@ class LibraryIndex:
                 continue
             if album and album.lower() not in (r.get("album", "") or "").lower():
                 continue
+            if year_range is not None:
+                y = _year_of(r)
+                if not y or not (year_range[0] <= y <= year_range[1]):
+                    continue
             if playlist is not None or min_playlists > 1:
                 pls = membership.get(r["_path_key"], []) if membership else []
                 if playlist == "none":
@@ -147,8 +185,23 @@ class LibraryIndex:
             "title": lambda r: (r.get("title", "") or "").lower(),
             "path": lambda r: r.get("path", ""),
         }
-        keyfn = key_map.get(sort, key_map["artist"])
-        filtered.sort(key=keyfn, reverse=reverse)
+        if sort == "year":
+            # tracks with no year go last in both directions; ties keep a
+            # readable order (artist, album, disc, track) in ascending order
+            known = [r for r in filtered if _year_of(r)]
+            unknown = [r for r in filtered if not _year_of(r)]
+            for r_list in (known, unknown):
+                r_list.sort(key=lambda r: (
+                    (r.get("artist", "") or "").lower(),
+                    (r.get("album", "") or "").lower(),
+                    r.get("disc", 0) or 0,
+                    r.get("track", 0) or 0,
+                ))
+            known.sort(key=_year_of, reverse=reverse)  # stable: ties keep the order above
+            filtered = known + unknown
+        else:
+            keyfn = key_map.get(sort, key_map["artist"])
+            filtered.sort(key=keyfn, reverse=reverse)
 
         page = filtered[offset:offset + limit]
         result = [{k: v for k, v in r.items() if not k.startswith("_")} for r in page]

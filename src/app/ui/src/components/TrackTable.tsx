@@ -71,17 +71,20 @@ interface TrackTableProps {
   numbering?: 'index' | 'track'
   /** Clicking an artist name. Without it the click falls back to `onRowClick`. */
   onArtistClick?: (artist: string, track: TrackRow) => void
+  /** Show a year column (library views; playlists and album pages leave it off). */
+  showYear?: boolean
   /** Clicking an album name (makes the album cell a link). */
   onAlbumClick?: (track: TrackRow) => void
 }
 
-export type HiddenColumn = 'handle' | 'cover' | 'album' | 'added'
+export type HiddenColumn = 'handle' | 'cover' | 'album' | 'year' | 'added'
 
 /** Column widths (px) for the shared grid layout. */
 const COL_HANDLE = 24      // drag handle
 const COL_ICON = 40        // # / play button
 const COL_COVER = 56       // cover thumbnail
 const COL_ALBUM = 180      // album
+const COL_YEAR = 56       // year
 const COL_ADDED = 130      // date added
 const COL_PLAYLISTS = 200  // in-playlists
 const COL_DURATION = 60    // MM:SS
@@ -94,6 +97,7 @@ function buildColumns(hidden: ReadonlySet<HiddenColumn>): string {
     !hidden.has('cover') && `${COL_COVER}px`,
     '1fr',
     !hidden.has('album') && `${COL_ALBUM}px`,
+    !hidden.has('year') && `${COL_YEAR}px`,
     !hidden.has('added') && `${COL_ADDED}px`,
     `${COL_PLAYLISTS}px`,
     `${COL_DURATION}px`,
@@ -136,8 +140,10 @@ export function TrackTable({
   numbering = 'index',
   onArtistClick,
   onAlbumClick,
+  showYear = false,
 }: TrackTableProps) {
   const hidden = new Set<HiddenColumn>(hide ?? [])
+  if (!showYear) hidden.add('year')
   const columns = buildColumns(hidden)
   // show "disc.track" only when the album actually has more than one disc
   const multiDisc =
@@ -302,6 +308,7 @@ export function TrackTable({
           {!hidden.has('cover') && <div className="cell">Cover</div>}
           <div className="cell">Title / Artist</div>
           {!hidden.has('album') && <div className="cell">Album</div>}
+          {!hidden.has('year') && <div className="cell">Year</div>}
           {!hidden.has('added') && <div className="cell">Added</div>}
           <div className="cell">In Playlists</div>
           <div className="cell">Duration</div>
@@ -401,6 +408,7 @@ function SortableTrackRow({
   const title = 'title' in track ? track.title : ''
   const artist = 'artist' in track ? track.artist : ''
   const album = 'album' in track ? track.album : ''
+  const year = 'year' in track ? track.year : 0
   const length = 'length' in track ? track.length : 0
 
   const mins = Math.floor(length / 60)
@@ -525,6 +533,9 @@ function SortableTrackRow({
           album
         )}
       </div>}
+      {!hidden.has('year') && (
+        <div className="cell track-year numeric">{year || '–'}</div>
+      )}
       {!hidden.has('added') && <div className="cell track-added">–</div>}
       <div className="cell track-playlists membership">
         {memberships.length > 0 ? memberships.map(playlistDisplayName).join(', ') : '–'}

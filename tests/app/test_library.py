@@ -227,3 +227,52 @@ def test_artists_endpoint_exists(client):
     resp = client("GET", "/api/artists")
     assert resp.status_code == 200
     assert "artists" in resp.json()
+
+
+# --- U-8: year sort, year filter, album year -------------------------------
+
+def _year_rows():
+    return [
+        {"path": "/c/a1.mp3", "artist": "A", "albumartist": "A", "album": "One", "title": "x", "track": 1, "disc": 1, "year": 1994},
+        {"path": "/c/a2.mp3", "artist": "A", "albumartist": "A", "album": "One", "title": "y", "track": 2, "disc": 1, "year": 1994},
+        {"path": "/c/b1.mp3", "artist": "B", "albumartist": "B", "album": "Two", "title": "z", "track": 1, "disc": 1, "year": 2003},
+        {"path": "/c/c1.mp3", "artist": "C", "albumartist": "C", "album": "Three", "title": "w", "track": 1, "disc": 1, "year": 0},
+        # an index cache from before years were stored has no key at all
+        {"path": "/c/d1.mp3", "artist": "D", "albumartist": "D", "album": "Four", "title": "v", "track": 1, "disc": 1},
+    ]
+
+
+def _titles(resp):
+    return [r["title"] for r in resp.json()["rows"]]
+
+
+def test_library_sort_by_year_puts_unknown_last_both_ways(client):
+    _seed_index(_year_rows())
+    asc = _titles(client("GET", "/api/library?sort=year&dir=asc"))
+    desc = _titles(client("GET", "/api/library?sort=year&dir=desc"))
+    assert asc == ["x", "y", "z", "w", "v"]
+    assert desc == ["z", "x", "y", "w", "v"]
+
+
+def test_library_year_filter_single_range_and_decade(client):
+    _seed_index(_year_rows())
+    assert sorted(_titles(client("GET", "/api/library?year=1994"))) == ["x", "y"]
+    assert _titles(client("GET", "/api/library?year=2003")) == ["z"]
+    assert sorted(_titles(client("GET", "/api/library?year=1990-2005"))) == ["x", "y", "z"]
+    assert sorted(_titles(client("GET", "/api/library?year=2005-1990"))) == ["x", "y", "z"]
+    assert sorted(_titles(client("GET", "/api/library?year=1990s"))) == ["x", "y"]
+    assert _titles(client("GET", "/api/library?year=1980s")) == []
+
+
+def test_library_unreadable_year_filter_is_ignored(client):
+    _seed_index(_year_rows())
+    assert client("GET", "/api/library?year=soon").json()["total"] == 5
+
+
+def test_albums_carry_earliest_year(client):
+    _seed_index(_year_rows())
+    albums = {a["name"]: a for a in client("GET", "/api/albums").json()["albums"]}
+    assert albums["One"]["year"] == 1994
+    assert albums["Two"]["year"] == 2003
+    assert albums["Three"]["year"] == 0
+    assert albums["Four"]["year"] == 0

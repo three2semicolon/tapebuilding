@@ -28,6 +28,7 @@ describe('library URL state', () => {
       artist: 'AC/DC',
       album: 'Back in Black',
       playlist: 'none',
+      year: '1990s',
       view: 'grid',
     }
     expect(parse(buildLibrarySearch(state).toString())).toEqual(state)
@@ -42,6 +43,7 @@ describe('library URL state', () => {
     expect(s.view).toBe('list')
     expect(parse('page=2.5').page).toBe(1)
     expect(parse('page=abc').page).toBe(1)
+    expect(parse('sort=year').sort).toBe('year')
   })
 
   it('keeps params it does not own', () => {

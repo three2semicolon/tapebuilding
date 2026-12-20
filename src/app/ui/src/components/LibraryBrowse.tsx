@@ -51,6 +51,7 @@ function AlbumTile({ album, onClick }: { album: Album; onClick: () => void }) {
       <div className="name" title={album.name}>{album.name || '(no album)'}</div>
       <div className="meta">
         {album.artist || 'unknown artist'}
+        {album.year ? ` · ${album.year}` : ''}
         <br />
         {album.track_count} track{album.track_count !== 1 ? 's' : ''}
       </div>
