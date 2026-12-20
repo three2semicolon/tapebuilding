@@ -5,7 +5,7 @@
  * Routing is now URL-driven via React Router instead of a local `view` state:
  *   /                 -> library
  *   /library          -> library (optional ?artist=&album= filters)
- *   /artist/:name     -> library filtered by artist
+ *   /artist/:name     -> artist page (albums, singles, appears on)
  *   /album/:id        -> library filtered by album
  *   /albums           -> library
  *   /playlists        -> playlists index
@@ -30,6 +30,7 @@ import { Sidebar } from './Sidebar'
 import { LibraryView } from './LibraryView'
 import { PlaylistsView } from './PlaylistsView'
 import { PlaylistDetailView } from './PlaylistDetailView'
+import { ArtistView } from './ArtistView'
 import { AlbumView } from './AlbumView'
 import { MatchReviewView } from './MatchReviewView'
 import { DuplicateFinderView } from './DuplicateFinderView'
@@ -130,7 +131,10 @@ export function AppShell({ className }: AppShellProps) {
                   />
                 }
               />
-              <Route path="/artist/:name" element={<LibraryView />} />
+              <Route
+                path="/artist/:name"
+                element={<ArtistView showToast={show} toastError={error} prompt={prompt} />}
+              />
               <Route
                 path="/album/:id"
                 element={<AlbumView showToast={show} toastError={error} prompt={prompt} />}

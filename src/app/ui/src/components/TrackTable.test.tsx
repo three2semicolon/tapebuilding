@@ -79,3 +79,32 @@ describe('TrackTable click behavior', () => {
     expect(onSelectionChange).toHaveBeenLastCalledWith([])
   })
 })
+
+describe('TrackTable shared artist credits (U-12)', () => {
+  it('shows one link per artist and reports the clicked artist', () => {
+    const onArtistClick = vi.fn()
+    const shared = [{ ...rows[0], artist: 'A/B' }]
+    render(
+      <MemoryRouter>
+        <TrackTable tracks={shared} selected={[]} onArtistClick={onArtistClick} />
+      </MemoryRouter>
+    )
+    expect(screen.queryByText('A/B')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('B'))
+    expect(onArtistClick).toHaveBeenCalledWith('B', shared[0])
+    fireEvent.click(screen.getByText('A'))
+    expect(onArtistClick).toHaveBeenLastCalledWith('A', shared[0])
+  })
+
+  it('keeps an allowlisted credit as one link', () => {
+    const onArtistClick = vi.fn()
+    const acdc = [{ ...rows[0], artist: 'AC/DC' }]
+    render(
+      <MemoryRouter>
+        <TrackTable tracks={acdc} selected={[]} onArtistClick={onArtistClick} />
+      </MemoryRouter>
+    )
+    fireEvent.click(screen.getByText('AC/DC'))
+    expect(onArtistClick).toHaveBeenCalledWith('AC/DC', acdc[0])
+  })
+})

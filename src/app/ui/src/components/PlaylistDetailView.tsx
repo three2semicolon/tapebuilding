@@ -23,6 +23,7 @@ import { TrackMenu } from './TrackMenu'
 import { playRows, playRowsNext, queueRows, shuffleRows } from '@/store/playback'
 import { moveInDisplay, moveOpForDrop } from '@/utils/reorder'
 import { filterRows, isBlankQuery } from '@/utils/playlistFilter'
+import { artistPath, firstArtist } from '@/utils/artistCredit'
 import { Play, Shuffle, ListPlus, Copy, Scissors, ClipboardPaste, Trash2 } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { albumPath } from './AlbumView'
@@ -507,10 +508,10 @@ export function PlaylistDetailView({
   // for callers that want to observe/override.
   const handleGoToArtist = useCallback(() => {
     const track = playlist?.entries.find((e) => e.path && selectedPaths.has(e.path))
-    const artist = (track?.artist || '').trim()
+    const artist = firstArtist(track?.artist || '')
     if (!artist) return
     if (onGoToArtist) onGoToArtist(artist)
-    else navigate(`/artist/${encodeURIComponent(artist)}`)
+    else navigate(artistPath(artist))
   }, [playlist, selectedPaths, onGoToArtist, navigate])
 
   const goToAlbumOf = useCallback(async (track: PlaylistEntry) => {
@@ -860,7 +861,7 @@ export function PlaylistDetailView({
             onArtistClick={(artist) => {
               if (!artist.trim()) return
               if (onGoToArtist) onGoToArtist(artist.trim())
-              else navigate(`/artist/${encodeURIComponent(artist.trim())}`)
+              else navigate(artistPath(artist))
             }}
             onAlbumClick={(t) => void goToAlbumOf(t as PlaylistEntry)}
             onSelectionChange={(paths) => {

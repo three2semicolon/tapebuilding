@@ -98,7 +98,7 @@ function renderAt(entry: string) {
         <LocationProbe />
         <Routes>
           <Route path="/library" element={<LibraryView />} />
-          <Route path="/artist/:name" element={<LibraryView />} />
+          <Route path="/album/:id" element={<LibraryView />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -190,11 +190,13 @@ describe('LibraryView paging and URL state', () => {
     expect(screen.getByTestId('search')).toHaveTextContent('?page=3')
   })
 
-  it('editing the artist box on /artist/:name leaves for /library with that filter', async () => {
+  it('editing the artist box on /album/:id leaves for /library with that filter', async () => {
     const user = userEvent.setup()
-    renderAt('/artist/Foo')
+    renderAt('/album/Foo%7COne')
     await waitFor(() =>
-      expect(api.getLibrary).toHaveBeenLastCalledWith(expect.objectContaining({ artist: 'Foo' }))
+      expect(api.getLibrary).toHaveBeenLastCalledWith(
+        expect.objectContaining({ artist: 'Foo', album: 'One' })
+      )
     )
     const artist = await screen.findByPlaceholderText('artist contains')
     await user.clear(artist)

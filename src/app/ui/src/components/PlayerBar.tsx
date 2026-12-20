@@ -13,6 +13,7 @@ import { usePlayerStore } from '@/store/usePlayerStore'
 import { usePlayerContext } from './PlayerProvider'
 import { Icon } from './ui/Icon'
 import { albumPath } from './AlbumView'
+import { ArtistCredit } from './ArtistCredit'
 import { SkipBack, Pause, Play, SkipForward, Volume2, List, Shuffle, Repeat, Repeat1, ChevronDown } from 'lucide-react'
 
 function formatTime(seconds: number): string {
@@ -162,14 +163,7 @@ export function PlayerBar({ onOpenQueue, onHide }: PlayerBarProps) {
         )}
         <div className="player-bar-artist">
           {track.artist ? (
-            <button
-              type="button"
-              className="player-bar-link"
-              title={`Go to artist: ${track.artist}`}
-              onClick={() => navigate(`/artist/${encodeURIComponent(track.artist)}`)}
-            >
-              {track.artist}
-            </button>
+            <ArtistCredit credit={track.artist} variant="button" className="player-bar-link" />
           ) : null}
           {track.album ? ` • ${track.album}` : ''}
         </div>

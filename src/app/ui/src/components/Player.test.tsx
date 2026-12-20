@@ -242,6 +242,36 @@ describe('player', () => {
     expect(screen.getByTestId('where').textContent).toBe('/artist/Some%20Artist')
   })
 
+  it('links each artist of a shared credit separately, and keeps AC/DC whole', () => {
+    function Where() {
+      return <div data-testid="where">{useLocation().pathname}</div>
+    }
+    render(
+      <MemoryRouter initialEntries={['/library']}>
+        <PlayerProvider>
+          <PlayerBar onOpenQueue={() => {}} />
+        </PlayerProvider>
+        <Routes>
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    const audio = document.querySelector('audio') as HTMLAudioElement
+    Object.defineProperty(audio, 'play', { value: vi.fn().mockResolvedValue(undefined), configurable: true })
+    Object.defineProperty(audio, 'pause', { value: vi.fn(), configurable: true })
+    Object.defineProperty(audio, 'load', { value: vi.fn(), configurable: true })
+
+    act(() => usePlayerStore.getState().playQueue([{ ...t(1), artist: 'A/B' }], 0))
+    expect(screen.getByRole('button', { name: 'A' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'A/B' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'B' }))
+    expect(screen.getByTestId('where').textContent).toBe('/artist/B')
+
+    act(() => usePlayerStore.getState().playQueue([{ ...t(2), artist: 'AC/DC' }], 0))
+    fireEvent.click(screen.getByRole('button', { name: 'AC/DC' }))
+    expect(screen.getByTestId('where').textContent).toBe('/artist/AC%2FDC')
+  })
+
   it('has a hide button only when given a handler, and it calls it', () => {
     const onHide = vi.fn()
     // jsdom has no media pipeline

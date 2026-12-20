@@ -11,6 +11,7 @@ import { api, type Album, type Artist } from '@/services/api'
 import { albumPath } from './AlbumView'
 import { isViewMode, ViewToggle, type ViewMode } from './ui/ViewToggle'
 import { useLocalStorageState } from '@/utils/useLocalStorageState'
+import { artistPath } from '@/utils/artistCredit'
 
 export function LibraryTabs() {
   const tabs = [
@@ -133,7 +134,6 @@ export function AlbumsBrowser() {
   )
 }
 
-const artistPath = (name: string) => `/artist/${encodeURIComponent(name)}`
 const artistCounts = (a: Artist) =>
   `${a.album_count} album${a.album_count !== 1 ? 's' : ''} · ${a.track_count} track${a.track_count !== 1 ? 's' : ''}`
 

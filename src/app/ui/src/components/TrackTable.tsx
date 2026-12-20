@@ -25,8 +25,9 @@ import {
 import { closestCenter } from '@dnd-kit/core'
 import { SortableContext, useSortable } from '@dnd-kit/sortable'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { playlistDisplayName, type LibraryRow, type PlaylistEntry } from '@/services/api'
+import { splitSlashCredit } from '@/utils/artistCredit'
 import { Icon } from './ui/Icon'
 import { MoreVertical } from 'lucide-react'
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
@@ -461,10 +462,12 @@ function SortableTrackRow({
     onRowClick?.(track)
   }
 
-  const handleArtistClick = (e: React.MouseEvent) => {
+  // a shared credit ("A/B") shows one link per artist; a click names that artist
+  const artistNames = splitSlashCredit(artist)
+  const handleArtistClick = (e: React.MouseEvent, name: string) => {
     e.preventDefault()
     e.stopPropagation()
-    if (onArtistClick) onArtistClick(artist, track)
+    if (onArtistClick) onArtistClick(name, track)
     else onRowClick?.(track)
   }
 
@@ -513,15 +516,18 @@ function SortableTrackRow({
           {title}
         </a>
         <div className="track-sub">
-          {artist ? (
-            <a
-              href="#"
-              onClick={handleArtistClick}
-              className="track-artist"
-            >
-              {artist}
-            </a>
-          ) : null}
+          {artistNames.length > 0 ? (
+            artistNames.map((name, i) => (
+              <Fragment key={`${name}-${i}`}>
+                {i > 0 && ', '}
+                <a href="#" onClick={(e) => handleArtistClick(e, name)} className="track-artist">
+                  {name}
+                </a>
+              </Fragment>
+            ))
+          ) : (
+            artist || null
+          )}
         </div>
       </div>
       {!hidden.has('album') && <div className="cell track-album">

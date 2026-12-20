@@ -17,6 +17,7 @@ MODULES = [
     'organize.cleanup.common',
     'organize.preimport', 'organize.preimport.apply', 'organize.preimport.plan',
     'organize.normalize_artists',
+    'app.services.artists',
 ]
 
 

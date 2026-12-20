@@ -256,6 +256,10 @@ export const api = {
   getAlbum: (id: string) =>
     request(`/api/albums/${encodeURIComponent(id)}`) as Promise<AlbumDetail>,
 
+  /** One artist's page. The name is encoded as one segment; the backend route is `{name:path}`. */
+  getArtist: (name: string) =>
+    request(`/api/artists/${encodeURIComponent(name)}`) as Promise<ArtistPage>,
+
   getDuplicates: () =>
     request('/api/library/duplicates') as Promise<{
       groups: DuplicateGroup[]
@@ -504,6 +508,29 @@ export interface Artist {
   name: string
   track_count: number
   album_count: number
+}
+
+/** An album block on an artist page, tracks inline. */
+export interface ArtistAlbum {
+  id: string
+  name: string
+  artist: string
+  year: number
+  track_count: number
+  /** crate-relative path of the first track, for /api/library/cover */
+  cover: string
+  tracks: LibraryRow[]
+}
+
+export interface ArtistPage {
+  name: string
+  /** the artist's own tracks: albums plus singles (not "appears on") */
+  track_count: number
+  album_count: number
+  albums: ArtistAlbum[]
+  singles: LibraryRow[]
+  appears_on: ArtistAlbum[]
+  error?: string
 }
 
 export interface AlbumDetail {

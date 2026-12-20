@@ -13,6 +13,7 @@ from urllib.parse import quote, unquote
 
 import os
 
+from app.services.artists import build_artist_list, build_artist_page
 from app.services.dedupe import DedupeError, resolve_group, undo_dedupe
 from app.services.guard import confine, resolve_in, resolve_track_in
 from app.services.journaled import journaled_move, journaled_tag
@@ -177,7 +178,8 @@ def library_albums():
 @router.get("/api/artists")
 def library_artists():
     """distinct artists (album-artist, falling back to artist) with album and
-    track counts. Same grouping rule as /api/albums."""
+    track counts. Same grouping rule as /api/albums, except that an 'A/B'
+    credit counts under A and under B (U-12; 'AC/DC' stays one artist)."""
     status = _lib_index.status()
     if status["error"]:
         return {"artists": [], "error": status["error"]}
@@ -186,25 +188,66 @@ def library_artists():
         status = _lib_index.status()
 
     rows, _, _, _ = _lib_index._snapshot()
-    groups: dict[str, dict] = {}
-    for r in rows:
-        name = (r.get("albumartist") or r.get("artist") or "").strip()
-        if not name:
-            continue
-        g = groups.get(name)
-        if g is None:
-            g = groups[name] = {"name": name, "tracks": 0, "albums": set()}
-        g["tracks"] += 1
-        album = (r.get("album") or "").strip()
-        if album:
-            g["albums"].add(album)
+    return {"artists": build_artist_list(rows)}
 
-    artists = [
-        {"name": g["name"], "track_count": g["tracks"], "album_count": len(g["albums"])}
-        for g in groups.values()
-    ]
-    artists.sort(key=lambda a: a["name"].lower())
-    return {"artists": artists}
+
+def _public_rows(rows, membership):
+    """index rows as the API returns them: no private keys, with url,
+    crate_rel and playlist membership."""
+    clean = [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
+    out = _add_url(clean)
+    for row in out:
+        row["playlists"] = membership.get(path_key(row.get("path", "")), [])
+    return out
+
+
+def _album_block(entry, root, membership):
+    rows = _public_rows(entry["rows"], membership)
+    return {
+        "id": _album_id(entry["artist"], entry["album"]),
+        "name": entry["album"],
+        "artist": entry["artist"],
+        "year": entry["year"],
+        "track_count": len(rows),
+        "cover": _crate_rel(entry["rows"][0].get("path", ""), root) if entry["rows"] else "",
+        "tracks": rows,
+    }
+
+
+# {name:path} because names can hold '/' ('AC/DC'): Starlette decodes %2F before
+# routing, so a plain {name} would not match them.
+@router.get("/api/artists/{name:path}")
+def library_artist(name: str):
+    """one artist's page: albums, singles and 'appears on' (U-12).
+
+    ``albums`` and ``appears_on`` hold album blocks with their tracks inline
+    (the page expands them without another request); ``singles`` is a flat
+    track list. An unknown name gives empty lists, like /api/albums/{id}.
+    """
+    name = name.strip()
+    status = _lib_index.status()
+    if status["error"]:
+        return {"name": name, "error": status["error"], "albums": [], "singles": [],
+                "appears_on": [], "track_count": 0, "album_count": 0}
+    if status["state"] == "idle":
+        _lib_index.load()
+
+    rows, _, _, _ = _lib_index._snapshot()
+    page = build_artist_page(rows, name)
+    membership = build_index()
+    root = archive_path()
+    albums = [_album_block(a, root, membership) for a in page["albums"]]
+    appears_on = [_album_block(a, root, membership) for a in page["appears_on"]]
+    singles = _public_rows(page["singles"], membership)
+    own_tracks = sum(a["track_count"] for a in albums) + len(singles)
+    return {
+        "name": name,
+        "track_count": own_tracks,
+        "album_count": len(albums),
+        "albums": albums,
+        "singles": singles,
+        "appears_on": appears_on,
+    }
 
 
 @router.get("/api/albums/{id}")

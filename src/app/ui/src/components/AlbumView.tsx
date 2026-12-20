@@ -16,7 +16,9 @@ import { TrackTable } from './TrackTable'
 import { TrackMenu } from './TrackMenu'
 import { TagEditorDialog } from './TagEditorDialog'
 import { SelectionBar } from './SelectionBar'
+import { ArtistCredit } from './ArtistCredit'
 import { Icon } from './ui/Icon'
+import { artistPath, firstArtist } from '@/utils/artistCredit'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { pageTitle, useDocumentMeta } from '@/utils/useDocumentMeta'
 import { playRows, playRowsNext, queueRows, shuffleRows } from '@/store/playback'
@@ -248,8 +250,8 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
       navigator.clipboard.writeText(paths.join('\n'))
     },
     onGoToArtist: () => {
-      const artist = (selectedRows()[0]?.albumartist || selectedRows()[0]?.artist || '').trim()
-      if (artist) navigate(`/artist/${encodeURIComponent(artist)}`)
+      const artist = firstArtist(selectedRows()[0]?.albumartist || selectedRows()[0]?.artist || '')
+      if (artist) navigate(artistPath(artist))
     },
     // already on the album page
     onGoToAlbum: () => {},
@@ -318,16 +320,7 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
               <h2 style={{ margin: 0, fontSize: 20 }}>{data.name || '(no album)'}</h2>
               <div className="muted" style={{ fontSize: 12 }}>
                 {albumArtist ? (
-                  <a
-                    href="#"
-                    className="track-artist"
-                    onClick={(e) => {
-                      e.preventDefault()
-                      navigate(`/artist/${encodeURIComponent(albumArtist)}`)
-                    }}
-                  >
-                    {albumArtist}
-                  </a>
+                  <ArtistCredit credit={albumArtist} className="track-artist" />
                 ) : (
                   'unknown artist'
                 )}{' '}
@@ -388,7 +381,7 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
             hide={['handle', 'cover', 'album', 'added']}
             numbering="track"
             onArtistClick={(artist) => {
-              if (artist.trim()) navigate(`/artist/${encodeURIComponent(artist.trim())}`)
+              if (artist.trim()) navigate(artistPath(artist))
             }}
           />
         </div>

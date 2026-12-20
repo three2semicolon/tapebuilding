@@ -25,6 +25,7 @@ import { useLocalStorageState } from '@/utils/useLocalStorageState'
 import { SortAsc, SortDesc, RefreshCw, Play, ListPlus, ListMusic, Copy } from 'lucide-react'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { fetchAllLibraryRows } from '@/utils/fetchAllRows'
+import { artistPath, firstArtist } from '@/utils/artistCredit'
 import { buildLibrarySearch, useLibraryUrlState } from '@/utils/useLibraryUrlState'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 import {
@@ -45,23 +46,20 @@ export function LibraryView({
   prompt,
 }: LibraryViewProps) {
   const navigate = useNavigate()
-  const routeParams = useParams<{ name?: string; id?: string }>()
+  const routeParams = useParams<{ id?: string }>()
   // Everything except the route-param artist/album lives in the URL (U-21).
   const { state: url, update } = useLibraryUrlState()
 
-  // Artist/album filter can arrive either as route params
-  // (`/artist/:name`, `/album/:id`) or as search params (`/library?artist=&album=`).
-  // On /album/:id the id is a composite "albumartist|album" key (URL-encoded per
-  // segment); on /artist/:name the name is the artist filter.
-  const isAlbumRoute = routeParams.id != null && routeParams.name == null
-  const isArtistRoute = routeParams.name != null && routeParams.id == null
-  const inRouteMode = isAlbumRoute || isArtistRoute
+  // Artist/album filter can arrive either as a route param (`/album/:id`) or as
+  // search params (`/library?artist=&album=`). The id is a composite
+  // "albumartist|album" key (URL-encoded per segment). `/artist/:name` is its own
+  // page now (ArtistView, U-12).
+  const isAlbumRoute = routeParams.id != null
+  const inRouteMode = isAlbumRoute
 
   let routeArtist = ''
   let routeAlbum = ''
-  if (isArtistRoute) {
-    routeArtist = routeParams.name ?? ''
-  } else if (isAlbumRoute) {
+  if (isAlbumRoute) {
     const [encodedArtist, encodedAlbum] = (routeParams.id ?? '').split('|', 2)
     routeArtist = encodedArtist != null ? decodeURIComponent(encodedArtist) : ''
     routeAlbum = encodedAlbum != null ? decodeURIComponent(encodedAlbum) : ''
@@ -76,13 +74,9 @@ export function LibraryView({
   const committedPlaylist = url.playlist
   const committedYear = url.year
 
-  // tab title: the artist page, a searched library, or just "library"
+  // tab title: a searched library, or just "library"
   useDocumentMeta({
-    title: isArtistRoute
-      ? pageTitle(routeArtist)
-      : committedQuery
-        ? pageTitle(`"${committedQuery}"`, 'library')
-        : pageTitle('library'),
+    title: committedQuery ? pageTitle(`"${committedQuery}"`, 'library') : pageTitle('library'),
   })
   // a view in the URL (a shared link, back/forward) wins over the remembered choice
   const [savedView, setSavedView] = useLocalStorageState<ViewMode>('libraryView', 'list', isViewMode)
@@ -134,8 +128,8 @@ export function LibraryView({
 
   // Write typed values to the URL, going back to page 1. A real change pushes a
   // history entry (so back restores the previous search); no change does nothing.
-  // On /artist/:name or /album/:id, editing the artist or album box leaves that
-  // route for /library with the new filters.
+  // On /album/:id, editing the artist or album box leaves that route for
+  // /library with the new filters.
   const commitValues = (v: { q: string; artist: string; album: string; playlist: string; year: string }) => {
     const changed =
       v.q !== committedQuery ||
@@ -516,9 +510,9 @@ export function LibraryView({
     // target from the (right-click / `...`-selected) track.
     onGoToArtist: () => {
       const track = selectedRows()[0]
-      const artist = (track?.albumartist || track?.artist || '').trim()
+      const artist = firstArtist(track?.albumartist || track?.artist || '')
       if (!artist) return
-      navigate(`/artist/${encodeURIComponent(artist)}`)
+      navigate(artistPath(artist))
     },
     onGoToAlbum: () => {
       const track = selectedRows()[0]
@@ -562,7 +556,7 @@ export function LibraryView({
       <div className="page-header">
         <h2>library</h2>
         <div className="page-actions">
-          {!isAlbumRoute && !isArtistRoute && <LibraryTabs />}
+          {!isAlbumRoute && <LibraryTabs />}
           <button
             className="btn small"
             onClick={handlePlayAll}
@@ -797,7 +791,7 @@ export function LibraryView({
             menuActions={menuActions}
             onRowClick={(t) => playRows(tracks, t as LibraryRow)}
             onArtistClick={(artist) => {
-              if (artist.trim()) navigate(`/artist/${encodeURIComponent(artist.trim())}`)
+              if (artist.trim()) navigate(artistPath(artist))
             }}
             onAlbumClick={(t) => {
               const album = ('album' in t ? t.album : '').trim()

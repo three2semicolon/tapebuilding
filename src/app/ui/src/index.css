@@ -1511,3 +1511,20 @@ button.player-bar-title { display: block; }
 .browse-row .cover { width: 40px; height: 40px; margin: 0; border: 2px solid var(--outline); border-radius: 3px; overflow: hidden; }
 .browse-row .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .browse-row .name, .browse-row-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* artist page (U-12) */
+.artist-group { margin-bottom: 16px; }
+.artist-section { border-top: 1px solid var(--container-light); padding: 6px 0; }
+.artist-section:first-of-type { border-top: none; }
+.artist-section-head { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.artist-section-toggle {
+  /* a plain icon button: no shadow, offset or uppercase from the global button style */
+  background: transparent; border: none; box-shadow: none; transform: none;
+  padding: 4px; min-width: 0; border-radius: 3px; color: inherit; text-transform: none;
+}
+.artist-section-toggle:hover, .artist-section-toggle:active { box-shadow: none; transform: none; background: var(--container-light); }
+.artist-section-cover { width: 40px; height: 40px; margin: 0; border: 2px solid var(--outline); border-radius: 3px; overflow: hidden; flex: none; }
+.artist-section-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.artist-section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.artist-section-meta { font-size: 11px; }
+.artist-section-table { margin-top: 4px; }
