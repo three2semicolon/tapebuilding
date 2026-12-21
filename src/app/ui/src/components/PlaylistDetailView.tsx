@@ -638,7 +638,7 @@ export function PlaylistDetailView({
     <div className="app">
       <div className="page-header">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="playlist-title-row" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <button className="btn small secondary" onClick={() => navigate('/library')}>
               ← back
             </button>
@@ -706,7 +706,7 @@ export function PlaylistDetailView({
             )}
             <span className={`tag ${kindLabel}`}>{kindLabel}</span>
             {playlist.edited && <span className="tag warn">edited</span>}
-            <span className="tag">{playlist.etag}</span>
+            <span className="tag playlist-etag">{playlist.etag}</span>
           </div>
           <div className="page-actions">
             <button
@@ -744,9 +744,9 @@ export function PlaylistDetailView({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '240px minmax(0, 1fr)', gap: 16 }}>
+      <div className="playlist-detail">
         {/* sidebar within detail view */}
-        <div className="card" style={{ height: 'fit-content' }}>
+        <div className="card playlist-info" style={{ height: 'fit-content' }}>
           <CoverImage playlist={playlist} size={140} />
           <div style={{ padding: 10 }}>
             <input

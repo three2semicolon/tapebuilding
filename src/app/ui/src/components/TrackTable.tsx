@@ -26,12 +26,13 @@ import {
 import { closestCenter } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { playlistDisplayName, type LibraryRow, type PlaylistEntry } from '@/services/api'
 import { splitSlashCredit } from '@/utils/artistCredit'
 import { Icon } from './ui/Icon'
 import { albumCoverPaths } from '@/utils/albumCovers'
+import { useIsPhone } from '@/utils/useIsPhone'
 import { ResizeHandle } from './ui/ResizeHandle'
 import { useColumnStore, type ResizableColumn } from '@/store/useColumnStore'
 import { MoreVertical } from 'lucide-react'
@@ -85,7 +86,7 @@ interface TrackTableProps {
   onAlbumClick?: (track: TrackRow) => void
 }
 
-export type HiddenColumn = 'handle' | 'cover' | 'album' | 'year' | 'added'
+export type HiddenColumn = 'handle' | 'cover' | 'album' | 'year' | 'added' | 'playlists'
 
 /** Column widths (px) for the shared grid layout. */
 const COL_TITLE_MIN = 140
@@ -112,7 +113,7 @@ function buildColumns(hidden: ReadonlySet<HiddenColumn>, widths: Partial<Record<
     !hidden.has('album') && flexible('album', COL_ALBUM),
     !hidden.has('year') && `${COL_YEAR}px`,
     !hidden.has('added') && flexible('added', COL_ADDED),
-    flexible('playlists', COL_PLAYLISTS),
+    !hidden.has('playlists') && flexible('playlists', COL_PLAYLISTS),
     `${COL_DURATION}px`,
   ]
     .filter(Boolean)
@@ -153,6 +154,12 @@ export function TrackTable({
 }: TrackTableProps) {
   const hidden = new Set<HiddenColumn>(hide ?? [])
   if (!showYear) hidden.add('year')
+  // a phone has room for the cover, title and length; the handle only where it does something
+  const phone = useIsPhone()
+  if (phone) {
+    for (const c of ['album', 'year', 'added', 'playlists'] as const) hidden.add(c)
+    if (!onReorder || disabled) hidden.add('handle')
+  }
   const widths = useColumnStore((s) => s.tables[tableId])
   const setWidth = useColumnStore((s) => s.setWidth)
   const columns = buildColumns(hidden, widths ?? {})
@@ -215,10 +222,11 @@ export function TrackTable({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
 
+  const size = phone ? Math.max(rowHeight, 52) : rowHeight
   const virtualizer = useVirtualizer({
     count: tracks.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: () => size,
     overscan,
     // keep the dragged row mounted while the list scrolls under it
     rangeExtractor: (range) => {
@@ -231,6 +239,8 @@ export function TrackTable({
       return base
     },
   })
+
+  useEffect(() => virtualizer.measure?.(), [size, virtualizer])
 
   const totalHeight = virtualizer.getTotalSize()
   const virtualItems = virtualizer.getVirtualItems()
@@ -299,6 +309,8 @@ export function TrackTable({
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
+      // on a phone the default scroll zone (a fifth of the screen) catches ordinary drops
+      autoScroll={phone ? { threshold: { x: 0, y: 0.08 }, acceleration: 5 } : true}
       onDragStart={handleDragStart}
       onDragEnd={(event) => {
         setActiveId(null)
@@ -342,8 +354,10 @@ export function TrackTable({
           {!hidden.has('added') && (
             <div className="column-head" data-col="added">{columnHandle('added', 'added')}<div className="cell">Added</div></div>
           )}
-          <div className="column-head" data-col="playlists">{columnHandle('playlists', 'playlists')}<div className="cell">In Playlists</div></div>
-          <div className="cell">Duration</div>
+          {!hidden.has('playlists') && (
+            <div className="column-head" data-col="playlists">{columnHandle('playlists', 'playlists')}<div className="cell">In Playlists</div></div>
+          )}
+          <div className="cell">{phone ? 'Time' : 'Duration'}</div>
         </div>
 
         {/* Virtual body */}
@@ -592,9 +606,9 @@ function SortableTrackRow({
         <div className="cell track-year numeric">{year || '–'}</div>
       )}
       {!hidden.has('added') && <div className="cell track-added">–</div>}
-      <div className="cell track-playlists membership">
+      {!hidden.has('playlists') && <div className="cell track-playlists membership">
         {memberships.length > 0 ? memberships.map(playlistDisplayName).join(', ') : '–'}
-      </div>
+      </div>}
       <div className="cell track-duration numeric">{durationStr}</div>
       {/* hover `...` button — opens the same menu content via DropdownMenu */}
       {menuActions && (

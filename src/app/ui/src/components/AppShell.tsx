@@ -17,8 +17,8 @@
 import { ResizeHandle } from './ui/ResizeHandle'
 import { useSidebarWidth } from '@/utils/useSidebarWidth'
 import { AlbumsBrowser, ArtistsBrowser } from './LibraryBrowse'
-import { useState } from 'react'
-import { ChevronUp } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ChevronUp, Menu } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Routes,
@@ -47,7 +47,7 @@ import { QueueDrawer } from './QueueDrawer'
 import { Icon } from './ui/Icon'
 import { usePlayerBarHidden } from '@/utils/usePlayerBarHidden'
 import { usePlayerStore } from '@/store/usePlayerStore'
-import { pageTitle, useDocumentMeta } from '@/utils/useDocumentMeta'
+import { APP_NAME, pageTitle, useDocumentMeta } from '@/utils/useDocumentMeta'
 import { useRefreshAfterJobs } from '@/utils/useRefreshAfterJobs'
 
 interface AppShellProps {
@@ -82,6 +82,15 @@ export function AppShell({ className }: AppShellProps) {
   // and playlist pages do: they know the name and the cover).
   useDocumentMeta({ title: shellPageTitle(location.pathname) })
   const sidebarWidth = useSidebarWidth()
+  // phones: the sidebar slides over the page; any navigation closes it
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => setMenuOpen(false), [location.key])
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
 
   const { data } = useQuery({
     queryKey: ['playlists'],
@@ -113,7 +122,14 @@ export function AppShell({ className }: AppShellProps) {
 
   return (
     <PlayerProvider onPlaybackError={(msg) => error?.(msg)}>
-        <div className={`shell ${className ?? ''}`}>
+        <div className={`shell${menuOpen ? ' menu-open' : ''} ${className ?? ''}`}>
+          <header className="phone-bar">
+            <button className="btn small secondary" onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen}>
+              <Icon as={Menu} size={18} />
+            </button>
+            <span className="phone-bar-name">{APP_NAME}</span>
+          </header>
+          {menuOpen && <div className="phone-backdrop" onClick={() => setMenuOpen(false)} />}
           <ResizeHandle
             axis="x"
             className="sidebar-handle"

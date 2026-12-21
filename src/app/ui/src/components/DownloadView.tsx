@@ -57,7 +57,7 @@ export function DownloadView({ onBack, toastError }: DownloadViewProps) {
 
       <div className="card">
         <h3>new download</h3>
-        <form onSubmit={handleCreateDownload} style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+        <form className="download-new" onSubmit={handleCreateDownload} style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
           <input
             id="download-url"
             placeholder="Spotify or YouTube URL (or search query)"

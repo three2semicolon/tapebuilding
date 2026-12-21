@@ -10,7 +10,7 @@ Run:
 
 (equivalently `PYTHONPATH=src uv run uvicorn app.main:app --reload --port 8000`)
 
-The site title comes from the TITLE env var (default "tapedeck").
+The site title comes from the TITLE env var (default "the crate").
 """
 
 from contextlib import asynccontextmanager

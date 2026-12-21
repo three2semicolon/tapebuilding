@@ -9,8 +9,10 @@ import os
 
 from dotenv import load_dotenv
 
+from lib import config
+
 load_dotenv()  # pick up .env (TITLE, ARCHIVE_PATH, ...) before anything else
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
-APP_TITLE = os.getenv("TITLE", "tapedeck")
+APP_TITLE = config.TITLE.strip() or "the crate"
