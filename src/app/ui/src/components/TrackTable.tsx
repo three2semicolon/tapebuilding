@@ -272,7 +272,13 @@ export function TrackTable({
         }
         if (anchorIndexRef.current == null) anchorIndexRef.current = index
         handleSelectionChange([...next])
-      } else if (e.ctrlKey || e.metaKey) {
+      } else if (
+        e.ctrlKey ||
+        e.metaKey ||
+        // touch has no modifier keys: a tap on the cover starts selecting, and
+        // while anything is selected a tap on a row toggles it (U-39)
+        (phone && (selectedSet.size > 0 || (e.target as HTMLElement).closest('.track-cover')))
+      ) {
         // Toggle individual track
         const next = new Set(selectedSet)
         const p = track.path || ''
@@ -287,7 +293,7 @@ export function TrackTable({
         onRowClick?.(track)
       }
     },
-    [tracks, selectedSet, handleSelectionChange, onRowClick]
+    [tracks, selectedSet, handleSelectionChange, onRowClick, phone]
   )
 
   const handleDragEnd = (event: DragEndEventType) => {

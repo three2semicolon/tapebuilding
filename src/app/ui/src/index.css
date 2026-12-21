@@ -1688,3 +1688,25 @@ button.player-bar-title { display: block; }
   :root[data-sidebar-collapsed] .sidebar :is(.sidebar-nav-btn, .sidebar-section-header, .playlist-row) { justify-content: flex-start; padding-inline: 10px; }
   :root[data-sidebar-collapsed] .sidebar .sidebar-section-header { justify-content: space-between; }
 }
+
+/* select-all is for touch, where there is no Ctrl+A */
+.selection-bar-all { display: none; }
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  .selection-bar-all { display: inline-flex; }
+  /* a tick on the cover of selected rows: the row colour alone is easy to miss */
+  .track-row .track-cover { position: relative; }
+  .track-row.selected .track-cover::after {
+    content: "\2713";
+    position: absolute;
+    inset: 4px; /* the cell's padding: covers the thumbnail only */
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(38, 17, 50, 0.72);
+    color: var(--outline);
+    font-size: 18px;
+    font-weight: 700;
+  }
+}

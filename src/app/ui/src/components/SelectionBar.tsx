@@ -9,12 +9,13 @@
  *               `onPaste` (C and X need a selection; V works without one;
  *               all three leave real text selections alone)
  * The shortcuts are inert while typing in a field that has text, or while a
- * dialog or menu is open. The bar only shows while something is selected; the shortcuts work
+ * dialog or menu is open. On a phone the bar also has a select-all button, and
+ * tapping a cover starts a selection (see TrackTable). The bar only shows while something is selected; the shortcuts work
  * either way. Leaving the page clears the selection.
  */
 
 import { useEffect, type ComponentType, type SVGProps } from 'react'
-import { X } from 'lucide-react'
+import { ListChecks, X } from 'lucide-react'
 import { Icon } from './ui/Icon'
 import { useSelectionStore } from '@/store/useSelectionStore'
 
@@ -97,6 +98,15 @@ export function SelectionBar({ count, actions, onSelectAll, onClear, onCopy, onC
           <Icon as={a.icon} size={16} />
         </button>
       ))}
+      <button
+        type="button"
+        className="selection-bar-btn selection-bar-all"
+        onClick={onSelectAll}
+        title="Select all (Ctrl+A)"
+        aria-label="Select all"
+      >
+        <Icon as={ListChecks} size={16} />
+      </button>
       <button
         type="button"
         className="selection-bar-btn"

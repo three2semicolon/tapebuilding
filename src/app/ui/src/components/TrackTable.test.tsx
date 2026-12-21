@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { TrackTable } from './TrackTable'
@@ -106,5 +106,86 @@ describe('TrackTable shared artist credits (U-12)', () => {
     )
     fireEvent.click(screen.getByText('AC/DC'))
     expect(onArtistClick).toHaveBeenCalledWith('AC/DC', acdc[0])
+  })
+})
+
+/** Pretend the viewport is a phone (the hook asks matchMedia). */
+function usePhoneViewport() {
+  const original = window.matchMedia
+  window.matchMedia = (() => ({
+    matches: true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia
+  return () => { window.matchMedia = original }
+}
+
+describe('TrackTable on a phone (U-36, U-39)', () => {
+  let restore: (() => void) | null = null
+  afterEach(() => { restore?.(); restore = null })
+
+  it('desktop keeps the album column and the "Duration" heading', () => {
+    const { container } = renderTable()
+    expect(container.querySelector('.track-album')).not.toBeNull()
+    expect(screen.getByText('Duration')).toBeInTheDocument()
+  })
+
+  it('shows only cover, title and time, with "Time" as the heading', () => {
+    restore = usePhoneViewport()
+    const { container } = renderTable({ showYear: true })
+    expect(container.querySelector('.track-album')).toBeNull()
+    expect(container.querySelector('.track-year')).toBeNull()
+    expect(container.querySelector('.track-playlists')).toBeNull()
+    expect(screen.getByText('Time')).toBeInTheDocument()
+    expect(screen.queryByText('Duration')).toBeNull()
+    expect(container.querySelector('.track-cover')).not.toBeNull()
+  })
+
+  it('drops the drag handle when rows cannot be reordered, keeps it when they can', () => {
+    restore = usePhoneViewport()
+    const a = renderTable()
+    expect(a.container.querySelector('.drag-handle')).toBeNull()
+    a.unmount()
+    const b = renderTable({ onReorder: vi.fn() })
+    expect(b.container.querySelector('.drag-handle')).not.toBeNull()
+  })
+
+  it('a tap on a row still plays when nothing is selected', () => {
+    restore = usePhoneViewport()
+    const onRowClick = vi.fn()
+    const onSelectionChange = vi.fn()
+    renderTable({ onRowClick, onSelectionChange })
+    fireEvent.click(rowOf('Song 2'))
+    expect(onRowClick).toHaveBeenCalledWith(rows[1])
+    expect(onSelectionChange).not.toHaveBeenCalled()
+  })
+
+  it('a tap on the cover starts a selection instead of playing', () => {
+    restore = usePhoneViewport()
+    const onRowClick = vi.fn()
+    const onSelectionChange = vi.fn()
+    renderTable({ onRowClick, onSelectionChange })
+    fireEvent.click(rowOf('Song 2').querySelector('.track-cover')!)
+    expect(onSelectionChange).toHaveBeenLastCalledWith([rows[1].path])
+    expect(onRowClick).not.toHaveBeenCalled()
+  })
+
+  it('while something is selected a tap toggles rows, and never plays', () => {
+    restore = usePhoneViewport()
+    const onRowClick = vi.fn()
+    const onSelectionChange = vi.fn()
+    renderTable({ onRowClick, onSelectionChange, selected: [rows[1].path] })
+    fireEvent.click(rowOf('Song 3'))
+    expect(onSelectionChange).toHaveBeenLastCalledWith([rows[1].path, rows[2].path])
+    fireEvent.click(rowOf('Song 2'))
+    expect(onSelectionChange).toHaveBeenLastCalledWith([])
+    expect(onRowClick).not.toHaveBeenCalled()
+  })
+
+  it('a tap on the cover on a desktop viewport still plays', () => {
+    const onRowClick = vi.fn()
+    renderTable({ onRowClick })
+    fireEvent.click(rowOf('Song 2').querySelector('.track-cover')!)
+    expect(onRowClick).toHaveBeenCalledWith(rows[1])
   })
 })
