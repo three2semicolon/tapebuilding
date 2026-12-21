@@ -23,6 +23,8 @@ def _runners():
         _run_organize,
         _run_preimport,
         _run_sync,
+        _run_unmatched_soundcloud,
+        _run_unmatched_spotify,
         _run_validate,
     )
     return {
@@ -33,6 +35,8 @@ def _runners():
         "preimport": _run_preimport,
         "import": _run_import,
         "organize": _run_organize,
+        "unmatched-spotify": _run_unmatched_spotify,
+        "unmatched-soundcloud": _run_unmatched_soundcloud,
     }
 
 

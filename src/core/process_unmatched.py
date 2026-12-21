@@ -7,6 +7,7 @@ Workflow:
 4. Refresh playlists (reindex only) to sync with updated library
 """
 
+import csv
 import os
 from lib.env_defaults import apply_if_default, apply_if_none, combine_lists
 from lib.paths import archive_path, playlists_path, exports_dir as resolve_exports_dir
@@ -162,6 +163,13 @@ def _resolve_paths(archive_path_opt, playlists_path_opt, exports_dir_opt, servic
     return playlists_path_resolved, exports_dir_resolved, service_exports_dir, unorganized_dir, crate
 
 
+def _nothing_unmatched(csv_path):
+    """True if the CSV has its header and no tracks under it."""
+    with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        return bool(reader.fieldnames) and next(reader, None) is None
+
+
 def _download_step(
     service_exports_dir,
     unorganized_dir,
@@ -208,6 +216,9 @@ def _download_step(
         unmatched_csv_path = os.path.join(service_exports_dir, "unmatched.csv")
         if not os.path.exists(unmatched_csv_path):
             record("download", False, error="unmatched CSV not found")
+        elif _nothing_unmatched(unmatched_csv_path):
+            print("  nothing unmatched - nothing to download")
+            record("download", True, skipped=True)
         else:
             try:
                 # Configure download options

@@ -34,6 +34,8 @@ from app.runners import (  # noqa: F401
     _run_organize,
     _run_preimport,
     _run_sync,
+    _run_unmatched_soundcloud,
+    _run_unmatched_spotify,
     _run_validate,
 )
 from lib.exclusion import build_exclude_tokens, load_exclude_names

@@ -3,7 +3,7 @@
  * Polls /api/jobs every 2 seconds while a job is running.
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Job } from '@/services/api'
 import { useInterval } from '@/utils/useInterval'
@@ -35,22 +35,29 @@ export function JobsView({ onRefresh, toastError }: JobsViewProps) {
   const jobs: Job[] = data?.jobs ?? []
 
   const running = jobs.some((j) => j.state === 'queued' || j.state === 'running')
-  const justFinished = jobs.some((j) => j.state === 'ok' || j.state === 'error')
-
   // poll every 2s while a job is running
   useInterval(() => {
     refetch()
   }, running ? 2000 : 0)
 
-  // show a toast when a job lands in a terminal state
-  if (justFinished && toast === null) {
-    const errJob = jobs.find((j) => j.state === 'error')
-    if (errJob) {
-      setToast({ type: 'error', msg: `${errJob.type}: ${errJob.error ?? 'failed'}` })
-    } else {
-      setToast({ type: 'ok', msg: 'job finished' })
-    }
-  }
+  // show a toast when a job lands in a terminal state, once per job: jobs that
+  // were already finished when the page opened, or were dismissed, stay quiet
+  const announced = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    if (!data?.jobs) return
+    const done = data.jobs.filter((j) => j.state === 'ok' || j.state === 'error')
+    const seen = announced.current
+    announced.current = new Set(done.map((j) => j.id))
+    if (seen === null) return
+    const fresh = done.filter((j) => !seen.has(j.id))
+    if (fresh.length === 0) return
+    const errJob = fresh.find((j) => j.state === 'error')
+    setToast(
+      errJob
+        ? { type: 'error', msg: `${errJob.type}: ${errJob.error ?? 'failed'}` }
+        : { type: 'ok', msg: 'job finished' },
+    )
+  }, [data])
 
   const handleCreateCleanup = async (jobType: 'cleanup' | 'organize') => {
     try {
@@ -68,6 +75,17 @@ export function JobsView({ onRefresh, toastError }: JobsViewProps) {
       refetch()
     } catch (err) {
       toastError?.(`Failed to start sync: ${err}`)
+    }
+  }
+
+  const handleProcessUnmatched = async () => {
+    try {
+      // one job per service, so each has its own log and one can't stop the other
+      await api.createJob('unmatched-spotify', '')
+      await api.createJob('unmatched-soundcloud', '')
+      refetch()
+    } catch (err) {
+      toastError?.(`Failed to start unmatched processing: ${err}`)
     }
   }
 
@@ -145,6 +163,14 @@ export function JobsView({ onRefresh, toastError }: JobsViewProps) {
           </button>
           <button className="btn secondary" onClick={handleCreateSync}>
             sync playlists
+          </button>
+          <button
+            className="btn secondary"
+            onClick={handleProcessUnmatched}
+            disabled={jobs.some((j) => j.type.startsWith('unmatched') && (j.state === 'queued' || j.state === 'running'))}
+            title="Rescrape playlists, download missing tracks, import them and update the playlists"
+          >
+            process unmatched (spotify + soundcloud)
           </button>
         </div>
       </div>

@@ -8,6 +8,8 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { api } from '@/services/api'
 
 const Dialog = DialogPrimitive.Root
+const DialogPortal = DialogPrimitive.Portal
+const DialogOverlay = DialogPrimitive.Overlay
 const DialogContent = DialogPrimitive.Content
 const DialogTitle = DialogPrimitive.Title
 const DialogDescription = DialogPrimitive.Description
@@ -67,14 +69,24 @@ export function TagEditorDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPortal>
+      <DialogOverlay style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 300 }} />
       <DialogContent
         style={{
+          position: 'fixed',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          zIndex: 301,
+          width: 'min(520px, 92vw)',
+          maxHeight: '90vh',
+          overflowY: 'auto',
+          overflowWrap: 'anywhere',
           background: 'var(--container-dark)',
           border: '3px solid var(--outline)',
           borderRadius: '6px',
           padding: 16,
           color: 'var(--text-light)',
-          minWidth: 320,
           boxShadow: '5px 5px 0 var(--accent-dark)',
         }}
       >
@@ -116,6 +128,7 @@ export function TagEditorDialog({
           </div>
         </form>
       </DialogContent>
+      </DialogPortal>
     </Dialog>
   )
 }

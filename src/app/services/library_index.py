@@ -89,10 +89,16 @@ class LibraryIndex:
                 self._state = "scanning"
                 self._error = None
 
-            index, stats = _refresh_index(
-                library_root, exports_dir_value, workers=workers,
-                on_progress=on_progress,
-            )
+            try:
+                index, stats = _refresh_index(
+                    library_root, exports_dir_value, workers=workers,
+                    on_progress=on_progress,
+                )
+            except Exception:
+                # keep serving the last good rows rather than "scanning" forever
+                with self._lock:
+                    self._state = "ready" if self._rows else "idle"
+                raise
 
             rows = []
             by_path = {}

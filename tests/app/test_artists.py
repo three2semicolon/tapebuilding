@@ -176,3 +176,17 @@ def test_spa_serves_artist_routes_with_slashes_and_dots():
     assert _is_spa_route("artist/AC/DC")        # %2F is decoded before routing
     assert _is_spa_route("artist/Mr. X")
     assert not _is_spa_route("artist/../etc")
+
+
+def test_artist_names_match_ignoring_case():
+    rows = [
+        {"artist": "mastr_g", "title": "a"},
+        {"artist": "Mastr_g", "title": "b"},
+        {"artist": "Mastr_g", "title": "c"},
+    ]
+    assert build_artist_list(rows) == [
+        {"name": "Mastr_g", "track_count": 3, "album_count": 0}
+    ]
+    page = build_artist_page(rows, "MASTR_G")
+    assert page["name"] == "Mastr_g"
+    assert len(page["singles"]) == 3

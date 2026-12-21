@@ -276,3 +276,15 @@ def test_albums_carry_earliest_year(client):
     assert albums["Two"]["year"] == 2003
     assert albums["Three"]["year"] == 0
     assert albums["Four"]["year"] == 0
+
+
+def test_tag_edit_accepts_the_absolute_path_the_ui_sends(client, monkeypatch, tmp_path):
+    """rows carry absolute paths; PATCH used to 404 on them."""
+    track = tmp_path / "singles" / "a.mp3"
+    track.parent.mkdir()
+    track.write_bytes(b"x")
+    monkeypatch.setenv("ARCHIVE_PATH", str(tmp_path))
+    monkeypatch.setenv("PLAYLISTS_PATH", str(tmp_path))
+    monkeypatch.setattr(library_module, "journaled_tag", lambda *a, **k: "skipped")
+    resp = client("PATCH", "/api/library/file", params={"path": str(track)}, json={"title": "t"})
+    assert resp.status_code == 200

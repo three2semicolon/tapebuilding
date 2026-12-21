@@ -14,9 +14,9 @@ import datetime
 import os
 import shutil
 
-from lib.catalog.indexer import refresh_index
 from lib.catalog.links import check_links
 from lib.paths import exports_dir, playlists_path, strict_crate_root
+from app.services.library_index import default_index
 from app.services.membership import invalidate_index
 
 # Library-changed notification: callbacks registered here are invoked after
@@ -41,7 +41,7 @@ def _emit_library_changed():
 def after_job(job_type):
     """Post-job upkeep after a crate-changing job completes.
 
-    Always: refresh_index, check_links(fix=True), rebuild membership,
+    Always: reload the in-memory library index, check_links(fix=True), rebuild membership,
     emit library-changed event. After import: also rebuild synced
     playlists that had unmatched tracks offline.
     """
@@ -52,11 +52,13 @@ def after_job(job_type):
 
     exports = exports_dir()
 
-    # 1. Refresh the crate index (incremental - cheap if nothing changed)
+    # 1. Reload the index the server is serving from (incremental - cheap if
+    # nothing changed). Refreshing only the on-disk cache would leave the
+    # library stale until a restart.
     try:
-        refresh_index(crate, exports)
+        default_index.load(crate, exports)
     except Exception as exc:  # noqa: BLE001
-        print(f"after_job: refresh_index failed: {exc}")
+        print(f"after_job: library reload failed: {exc}")
 
     # 2. Heal moved manual links
     try:
@@ -197,7 +199,10 @@ def _run_download(job, url, organize=""):
     if organize:
         job["log"].append("organize after download: running full pipeline ...")
         from core.download import run_download_songs
-        result = run_download_songs(source=url, apply=True)
+        try:
+            result = run_download_songs(source=url, apply=True)
+        finally:
+            after_job("download")
         job["result"] = {"ok": result["ok"], "steps": result.get("steps", [])}
         if not result["ok"]:
             raise RuntimeError("download pipeline returned errors")
@@ -213,8 +218,6 @@ def _run_download(job, url, organize=""):
         job["result"] = {"ok": ok}
         if not ok:
             raise RuntimeError("download returned False")
-    else:
-        after_job("download")
 
 
 def _run_sync(job):
@@ -226,19 +229,23 @@ def _run_sync(job):
         job["log"].append("sync: PLAYLISTS_PATH not set, skipping playlist snapshot")
     from core.sync import run_sync
     job["log"].append("running core sync ...")
-    run_sync(verbose=True)
+    try:
+        run_sync(verbose=True)
+    finally:
+        after_job("sync")
     job["log"].append("sync complete.")
-    after_job("sync")
 
 
 def _run_cleanup(job):
     from organize.cleanup.apply import run_cleanup
     job["log"].append("running organize cleanup ...")
     rebuild_db = job.get("meta", {}).get("rebuild_db", "") == "1"
-    run_cleanup(crate=strict_crate_root(), apply=True, verbose=True,
-                rebuild_db_flag=rebuild_db)
+    try:
+        run_cleanup(crate=strict_crate_root(), apply=True, verbose=True,
+                    rebuild_db_flag=rebuild_db)
+    finally:
+        after_job("cleanup")
     job["log"].append("cleanup complete.")
-    after_job("cleanup")
 
 
 def _run_validate(job):
@@ -313,3 +320,29 @@ def _run_organize(job):
     run_cleanup(crate=crate, apply=True, verbose=True, rebuild_db_flag=rebuild_db)
     job["log"].append("cleanup complete.")
     after_job("organize")
+
+
+def _run_unmatched(job, service):
+    """core process-unmatched for one service: rescrape playlists, download
+    what's missing from the crate, import it, rebuild the playlists."""
+    try:
+        _snapshot_playlists(playlists_path())
+    except ValueError:
+        job["log"].append("PLAYLISTS_PATH not set, skipping playlist snapshot")
+    from core.process_unmatched import run_process_unmatched
+    try:
+        result = run_process_unmatched(service=service, apply=True, verbose=True)
+    finally:
+        after_job("unmatched")
+    job["result"] = result
+    failed = [s["step"] for s in result["steps"] if not s["ok"]]
+    if failed:
+        raise RuntimeError(f"finished with errors in: {', '.join(failed)} (see log)")
+
+
+def _run_unmatched_spotify(job):
+    _run_unmatched(job, "spotify")
+
+
+def _run_unmatched_soundcloud(job):
+    _run_unmatched(job, "soundcloud")

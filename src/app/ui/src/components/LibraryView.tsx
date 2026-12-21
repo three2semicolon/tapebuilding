@@ -576,7 +576,15 @@ export function LibraryView({
           >
             <Icon as={ListPlus} size={12} /> queue all
           </button>
-          <button className="btn secondary" onClick={() => api.rescanLibrary()}>
+          <button className="btn secondary" onClick={async () => {
+            try {
+              await api.rescanLibrary()
+              await queryClient.invalidateQueries()
+              showToast?.('Library rescanned', { type: 'success' })
+            } catch (err) {
+              toastError?.(`Rescan failed: ${err}`)
+            }
+          }}>
             rescan
           </button>
           <ViewToggle

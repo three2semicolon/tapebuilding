@@ -14,7 +14,12 @@ two different credits matter and they are kept apart:
 both are split on '/' only, through :func:`lib.text.split_slash_credit`, so
 'A/B' counts under A and B and 'AC/DC' stays one artist. That helper is
 deliberately not ``split_artists`` (which also splits on ',', '&', 'x', 'vs').
+
+names are matched ignoring case ('mastr_g' and 'Mastr_g' are one artist) and
+shown in the spelling most tracks use.
 """
+
+from collections import Counter
 
 from lib.text import split_slash_credit
 
@@ -22,6 +27,16 @@ from lib.text import split_slash_credit
 def album_credit(row):
     """the raw album credit of a row: album artist, falling back to artist."""
     return (row.get("albumartist") or row.get("artist") or "").strip()
+
+
+def artist_key(name):
+    """what two spellings of one artist share."""
+    return (name or "").strip().casefold()
+
+
+def preferred_spelling(spellings):
+    """the most common spelling in a Counter; ties go to the first alphabetically."""
+    return min(spellings, key=lambda s: (-spellings[s], s))
 
 
 def album_name(row):
@@ -34,8 +49,8 @@ def credited_artists(credit):
     out = []
     for name in split_slash_credit(credit):
         name = name.strip()
-        if name and name not in seen:
-            seen.add(name)
+        if name and artist_key(name) not in seen:
+            seen.add(artist_key(name))
             out.append(name)
     return out
 
@@ -71,26 +86,31 @@ def build_artist_list(rows):
     for r in rows:
         album = album_name(r)
         for name in credited_artists(album_credit(r)):
-            g = groups.get(name)
+            g = groups.get(artist_key(name))
             if g is None:
-                g = groups[name] = {"name": name, "track_count": 0, "albums": set()}
+                g = groups[artist_key(name)] = {"names": Counter(), "track_count": 0, "albums": set()}
+            g["names"][name] += 1
             g["track_count"] += 1
             if album:
                 g["albums"].add(album)
     artists = [
-        {"name": g["name"], "track_count": g["track_count"], "album_count": len(g["albums"])}
+        {"name": preferred_spelling(g["names"]), "track_count": g["track_count"], "album_count": len(g["albums"])}
         for g in groups.values()
     ]
     artists.sort(key=lambda a: a["name"].lower())
     return artists
 
 
-def _group_by_album(rows):
-    """{(album credit, album): [rows]} keeping first-seen order."""
-    groups = {}
+def group_by_album(rows):
+    """{(album credit, album): [rows]} keeping first-seen order. Credits that
+    differ only in case are one group, keyed by the most common spelling."""
+    groups, spellings = {}, {}
     for r in rows:
-        groups.setdefault((album_credit(r), album_name(r)), []).append(r)
-    return groups
+        credit, album = album_credit(r), album_name(r)
+        key = (artist_key(credit), album)
+        groups.setdefault(key, []).append(r)
+        spellings.setdefault(key, Counter())[credit] += 1
+    return {(preferred_spelling(spellings[k]), k[1]): grp for k, grp in groups.items()}
 
 
 def _album_entry(credit, album, rows):
@@ -117,21 +137,29 @@ def build_artist_page(rows, name):
     * ``appears_on``: albums credited to someone else that contain a track whose
       artist credit names this artist; ``rows`` holds only those tracks.
 
-    ``name`` is matched exactly (after stripping), the same way the artist list
-    groups names.
+    ``name`` is matched ignoring case, the same way the artist list groups
+    names. The returned ``name`` is the spelling the list shows.
     """
-    name = (name or "").strip()
+    key = artist_key(name)
     own, guest = [], []
+    spellings, guest_spellings = Counter(), Counter()
     for r in rows:
-        if name in credited_artists(album_credit(r)):
+        mine = [n for n in credited_artists(album_credit(r)) if artist_key(n) == key]
+        if mine:
             own.append(r)
-        elif name in credited_artists(r.get("artist") or ""):
+            spellings[mine[0]] += 1
+            continue
+        theirs = [n for n in credited_artists(r.get("artist") or "") if artist_key(n) == key]
+        if theirs:
             guest.append(r)
+            guest_spellings[theirs[0]] += 1
+    spellings = spellings or guest_spellings
+    display = preferred_spelling(spellings) if spellings else (name or "").strip()
 
     albums, singles = [], []
     # album size is measured over every track of the group (own rows are the
     # whole group: the group key includes the album credit)
-    for (credit, album), grp in _group_by_album(own).items():
+    for (credit, album), grp in group_by_album(own).items():
         if album and len(grp) > 1:
             albums.append(_album_entry(credit, album, grp))
         else:
@@ -141,7 +169,7 @@ def build_artist_page(rows, name):
 
     appears_on = [
         _album_entry(credit, album, grp)
-        for (credit, album), grp in _group_by_album(guest).items()
+        for (credit, album), grp in group_by_album(guest).items()
     ]
     appears_on.sort(key=lambda a: (_year_key(a["year"]), a["album"].lower(), a["artist"].lower()))
-    return {"albums": albums, "singles": singles, "appears_on": appears_on}
+    return {"name": display, "albums": albums, "singles": singles, "appears_on": appears_on}

@@ -13,7 +13,9 @@ from urllib.parse import quote, unquote
 
 import os
 
-from app.services.artists import build_artist_list, build_artist_page
+from app.services.artists import (
+    album_credit, artist_key, build_artist_list, build_artist_page, group_by_album,
+)
 from app.services.dedupe import DedupeError, resolve_group, undo_dedupe
 from app.services.guard import confine, resolve_in, resolve_track_in
 from app.services.journaled import journaled_move, journaled_tag
@@ -145,29 +147,22 @@ def library_albums():
 
     rows, _, _, _ = _lib_index._snapshot()
     root = archive_path()
-    groups: dict[tuple[str, str], dict] = {}
-    for r in rows:
-        aa = (r.get("albumartist") or r.get("artist") or "").strip()
-        al = (r.get("album") or "").strip()
-        key = (aa, al)
-        g = groups.get(key)
-        if g is None:
+    groups = []
+    for (aa, al), grp in group_by_album(rows).items():
+        years = [y for y in (_year_of(r) for r in grp) if y]
+        groups.append({
+            "artist": aa, "album": al, "tracks": len(grp),
+            "year": min(years) if years else 0,  # earliest year on the album's tracks
             # first track's crate-relative path doubles as the cover reference
             # (the UI feeds it to /api/library/cover)
-            g = groups[key] = {
-                "artist": aa, "album": al, "tracks": 0, "year": 0,
-                "cover": _crate_rel(r.get("path", ""), root),
-            }
-        g["tracks"] += 1
-        y = _year_of(r)
-        if y and (not g["year"] or y < g["year"]):
-            g["year"] = y  # earliest year on the album's tracks
+            "cover": _crate_rel(grp[0].get("path", ""), root),
+        })
 
     albums = [
         {"id": _album_id(g["artist"], g["album"]), "name": g["album"],
          "artist": g["artist"], "track_count": g["tracks"], "cover": g["cover"],
          "year": g["year"]}
-        for g in groups.values()
+        for g in groups
     ]
     albums.sort(key=lambda a: ((a["artist"] or "").lower(), (a["name"] or "").lower()))
     return {"albums": albums}
@@ -241,7 +236,7 @@ def library_artist(name: str):
     singles = _public_rows(page["singles"], membership)
     own_tracks = sum(a["track_count"] for a in albums) + len(singles)
     return {
-        "name": name,
+        "name": page["name"],
         "track_count": own_tracks,
         "album_count": len(albums),
         "albums": albums,
@@ -265,7 +260,7 @@ def library_album(id: str):
 
     rows, _, _, _ = _lib_index._snapshot()
     tracks = [r for r in rows
-              if (r.get("albumartist") or r.get("artist") or "").strip() == aa
+              if artist_key(album_credit(r)) == artist_key(aa)
               and (r.get("album") or "").strip() == al]
     tracks.sort(key=lambda r: ((r.get("track") or 0), (r.get("title") or "").lower()))
 
@@ -412,7 +407,7 @@ def rescan_library():
 @router.get("/api/library/cover")
 def library_cover(path: str):
     root = archive_path()
-    candidate = resolve_in(root, path)
+    candidate = resolve_track_in(root, path)
     if candidate is None:
         return Response(status_code=204, headers={"Cache-Control": "public, max-age=86400"})
     result = read_cover(candidate)
@@ -429,7 +424,7 @@ def library_cover(path: str):
 @router.get("/api/library/file")
 def library_file(path: str):
     root = archive_path()
-    candidate = resolve_in(root, path)
+    candidate = resolve_track_in(root, path)
     if candidate is None:
         return JSONResponse({"error": "not found"}, status_code=404)
     entry = _lib_index.by_path(path)
@@ -441,13 +436,15 @@ def library_file(path: str):
 @router.patch("/api/library/file")
 def library_update(path: str, fields: dict):
     root = strict_crate_root()
-    candidate = resolve_in(root, path)
+    candidate = resolve_track_in(root, path)
     if candidate is None:
         return JSONResponse({"error": "not found"}, status_code=404)
     try:
         status = journaled_tag(root, candidate, **fields)
     except Exception as exc:
         return JSONResponse({"error": f"tag write failed: {exc}"}, status_code=500)
+    if status == "failed":
+        return JSONResponse({"error": "tag write failed"}, status_code=500)
     # patch the in-memory index so the next listing reflects the edit
     entry = _lib_index.by_path(candidate)
     if entry is not None and status == "done":

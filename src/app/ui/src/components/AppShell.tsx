@@ -46,6 +46,7 @@ import { Icon } from './ui/Icon'
 import { usePlayerBarHidden } from '@/utils/usePlayerBarHidden'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { pageTitle, useDocumentMeta } from '@/utils/useDocumentMeta'
+import { useRefreshAfterJobs } from '@/utils/useRefreshAfterJobs'
 
 interface AppShellProps {
   className?: string
@@ -73,6 +74,7 @@ export function AppShell({ className }: AppShellProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
+  useRefreshAfterJobs()
 
   // Tab title for the pages that don't set their own (library, album, artist
   // and playlist pages do: they know the name and the cover).
