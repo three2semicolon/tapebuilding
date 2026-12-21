@@ -357,6 +357,7 @@ export function AlbumView({ showToast, toastError, prompt }: AlbumViewProps) {
             ]}
           />
           <TrackTable
+            tableId="album"
             tracks={tracks}
             selected={Array.from(selectedPaths)}
             onRowClick={(track) => playRows(tracks, track as LibraryRow)}

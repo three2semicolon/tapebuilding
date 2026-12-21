@@ -31,6 +31,8 @@ import { createPortal } from 'react-dom'
 import { playlistDisplayName, type LibraryRow, type PlaylistEntry } from '@/services/api'
 import { splitSlashCredit } from '@/utils/artistCredit'
 import { Icon } from './ui/Icon'
+import { ResizeHandle } from './ui/ResizeHandle'
+import { useColumnStore, type ResizableColumn } from '@/store/useColumnStore'
 import { MoreVertical } from 'lucide-react'
 import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
@@ -76,6 +78,8 @@ interface TrackTableProps {
   onArtistClick?: (artist: string, track: TrackRow) => void
   /** Show a year column (library views; playlists and album pages leave it off). */
   showYear?: boolean
+  /** Which set of remembered column widths to use. */
+  tableId?: string
   /** Clicking an album name (makes the album cell a link). */
   onAlbumClick?: (track: TrackRow) => void
 }
@@ -83,6 +87,8 @@ interface TrackTableProps {
 export type HiddenColumn = 'handle' | 'cover' | 'album' | 'year' | 'added'
 
 /** Column widths (px) for the shared grid layout. */
+const COL_TITLE_MIN = 140
+const COL_MIN = 60
 const COL_HANDLE = 24      // drag handle
 const COL_ICON = 40        // # / play button
 const COL_COVER = 56       // cover thumbnail
@@ -92,17 +98,20 @@ const COL_ADDED = 130      // date added
 const COL_PLAYLISTS = 200  // in-playlists
 const COL_DURATION = 60    // MM:SS
 
-/** Shared grid-template-columns used by header and every row. */
-function buildColumns(hidden: ReadonlySet<HiddenColumn>): string {
+/** Shared grid-template-columns used by header and every row. The resizable
+ *  columns are `minmax(0, Npx)`, so they give way when the table is narrow
+ *  instead of pushing columns off the edge. */
+function buildColumns(hidden: ReadonlySet<HiddenColumn>, widths: Partial<Record<ResizableColumn, number>>): string {
+  const flexible = (column: ResizableColumn, initial: number) => `minmax(0, ${widths[column] ?? initial}px)`
   return [
     !hidden.has('handle') && `${COL_HANDLE}px`,
     `${COL_ICON}px`,
     !hidden.has('cover') && `${COL_COVER}px`,
-    '1fr',
-    !hidden.has('album') && `${COL_ALBUM}px`,
+    `minmax(${COL_TITLE_MIN}px, 1fr)`,
+    !hidden.has('album') && flexible('album', COL_ALBUM),
     !hidden.has('year') && `${COL_YEAR}px`,
-    !hidden.has('added') && `${COL_ADDED}px`,
-    `${COL_PLAYLISTS}px`,
+    !hidden.has('added') && flexible('added', COL_ADDED),
+    flexible('playlists', COL_PLAYLISTS),
     `${COL_DURATION}px`,
   ]
     .filter(Boolean)
@@ -144,10 +153,46 @@ export function TrackTable({
   onArtistClick,
   onAlbumClick,
   showYear = false,
+  tableId = 'tracks',
 }: TrackTableProps) {
   const hidden = new Set<HiddenColumn>(hide ?? [])
   if (!showYear) hidden.add('year')
-  const columns = buildColumns(hidden)
+  const widths = useColumnStore((s) => s.tables[tableId])
+  const setWidth = useColumnStore((s) => s.setWidth)
+  const columns = buildColumns(hidden, widths ?? {})
+
+  // the title column gives or takes the difference; once it is at its minimum,
+  // the other resizable columns give way too
+  const resizeColumn = (column: ResizableColumn, px: number) => {
+    const widthOf = (name: string) =>
+      parentRef.current?.querySelector<HTMLElement>(`[data-col="${name}"]`)?.offsetWidth ?? 0
+    const others = (['album', 'added', 'playlists'] as const).filter((c) => c !== column && widthOf(c) > 0)
+    const own = widthOf(column)
+    const spare = Math.max(0, widthOf('title') - COL_TITLE_MIN)
+    const give = others.map((c) => Math.max(0, widthOf(c) - COL_MIN))
+    const totalGive = give.reduce((a, b) => a + b, 0)
+    const max = widthOf('title') ? own + spare + totalGive : Infinity
+    const next = Math.round(Math.max(COL_MIN, Math.min(px, max)))
+    const taken = Math.max(0, next - own - spare)
+    // pin the others at what is on screen, so only what has to move does
+    others.forEach((c, i) => {
+      if (widthOf(c)) setWidth(tableId, c, Math.floor(widthOf(c) - (totalGive ? (taken * give[i]) / totalGive : 0)))
+    })
+    setWidth(tableId, column, next)
+  }
+
+  // a handle on a column's left edge: the edge follows the pointer and the title column gives or takes
+  const columnHandle = (column: ResizableColumn, name: string) => (
+    <ResizeHandle
+      axis="x"
+      invert
+      className="column-handle"
+      label={`Resize ${name} column`}
+      getSize={(el) => el.parentElement!.offsetWidth}
+      onSize={(px) => resizeColumn(column, px)}
+      onReset={() => (['album', 'added', 'playlists'] as const).forEach((c) => setWidth(tableId, c, null))}
+    />
+  )
   // show "disc.track" only when the album actually has more than one disc
   const multiDisc =
     numbering === 'track' && tracks.some((t) => 'disc' in t && (t.disc ?? 1) > 1)
@@ -292,11 +337,15 @@ export function TrackTable({
           {!hidden.has('handle') && <div className="cell" title="drag to reorder" />}
           <div className="cell">#</div>
           {!hidden.has('cover') && <div className="cell">Cover</div>}
-          <div className="cell">Title / Artist</div>
-          {!hidden.has('album') && <div className="cell">Album</div>}
+          <div className="cell" data-col="title">Title / Artist</div>
+          {!hidden.has('album') && (
+            <div className="column-head" data-col="album">{columnHandle('album', 'album')}<div className="cell">Album</div></div>
+          )}
           {!hidden.has('year') && <div className="cell">Year</div>}
-          {!hidden.has('added') && <div className="cell">Added</div>}
-          <div className="cell">In Playlists</div>
+          {!hidden.has('added') && (
+            <div className="column-head" data-col="added">{columnHandle('added', 'added')}<div className="cell">Added</div></div>
+          )}
+          <div className="column-head" data-col="playlists">{columnHandle('playlists', 'playlists')}<div className="cell">In Playlists</div></div>
           <div className="cell">Duration</div>
         </div>
 

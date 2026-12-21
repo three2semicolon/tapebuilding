@@ -318,6 +318,7 @@ export function ArtistView({ showToast, toastError, prompt }: ArtistViewProps) {
   const renderTable = (tracks: LibraryRow[], maxRows: number, numbering: 'track' | 'index') => (
     <div className="artist-section-table" style={{ height: tableHeight(tracks.length, maxRows) }}>
       <TrackTable
+            tableId="artist"
         tracks={tracks}
         selected={Array.from(selectedPaths)}
         onRowClick={(track) => playRows(tracks, track as LibraryRow)}

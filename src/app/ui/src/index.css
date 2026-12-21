@@ -1546,3 +1546,22 @@ button.player-bar-title { display: block; }
 .artist-section-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artist-section-meta { font-size: 11px; }
 .artist-section-table { margin-top: 4px; }
+
+/* ---------- resizing ---------- */
+.resize-handle { touch-action: none; user-select: none; }
+.resize-x { cursor: col-resize; }
+.resize-y { cursor: row-resize; }
+.resize-handle:hover, .resize-handle:focus-visible { background: var(--outline); outline: none; }
+.shell { position: relative; }
+.sidebar-handle { position: absolute; top: 0; bottom: var(--player-bar-h); left: calc(var(--sidebar-w) - 3px); width: 6px; z-index: 20; }
+.column-head { position: relative; min-width: 0; }
+.column-handle { position: absolute; left: 0; top: 4px; bottom: 4px; width: 5px; border-left: 1px solid var(--outline-soft); }
+.queue-handle { flex: 0 0 6px; }
+
+/* sidebar collapsed to covers */
+:root[data-sidebar-collapsed] :is(.sidebar-logo, .sidebar-tagline, .sidebar-label, .sidebar-section-title,
+  .sidebar .playlist-row-content, .sidebar .playlist-row-actions, .sidebar .playlist-row-name, .sidebar .playlist-row-count) { display: none; }
+:root[data-sidebar-collapsed] .sidebar-header { min-height: 0; padding: 8px; }
+:root[data-sidebar-collapsed] .sidebar-nav { padding-inline: 8px; }
+:root[data-sidebar-collapsed] :is(.sidebar-nav-btn, .sidebar-section-header, .sidebar .playlist-row) { display: flex; justify-content: center; padding-inline: 0; }
+:root[data-sidebar-collapsed] .sidebar .playlist-row { padding-left: 0 !important; }

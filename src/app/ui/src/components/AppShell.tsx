@@ -14,6 +14,8 @@
  *   /download         -> download
  */
 
+import { ResizeHandle } from './ui/ResizeHandle'
+import { useSidebarWidth } from '@/utils/useSidebarWidth'
 import { AlbumsBrowser, ArtistsBrowser } from './LibraryBrowse'
 import { useState } from 'react'
 import { ChevronUp } from 'lucide-react'
@@ -79,6 +81,7 @@ export function AppShell({ className }: AppShellProps) {
   // Tab title for the pages that don't set their own (library, album, artist
   // and playlist pages do: they know the name and the cover).
   useDocumentMeta({ title: shellPageTitle(location.pathname) })
+  const sidebarWidth = useSidebarWidth()
 
   const { data } = useQuery({
     queryKey: ['playlists'],
@@ -111,6 +114,14 @@ export function AppShell({ className }: AppShellProps) {
   return (
     <PlayerProvider onPlaybackError={(msg) => error?.(msg)}>
         <div className={`shell ${className ?? ''}`}>
+          <ResizeHandle
+            axis="x"
+            className="sidebar-handle"
+            label="Resize sidebar"
+            getSize={(el) => el.parentElement!.querySelector<HTMLElement>('.sidebar')!.offsetWidth}
+            onSize={sidebarWidth.resize}
+            onReset={sidebarWidth.reset}
+          />
           <Sidebar
             playlists={playlists}
             onCreatePlaylist={handleCreatePlaylist}

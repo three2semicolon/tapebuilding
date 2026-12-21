@@ -33,6 +33,9 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-
 import { useShallow } from 'zustand/react/shallow'
 import { usePlayerStore, type PlayerTrack } from '@/store/usePlayerStore'
 import { Icon } from './ui/Icon'
+import { ResizeHandle } from './ui/ResizeHandle'
+import { useLocalStorageState } from '@/utils/useLocalStorageState'
+import { getPlayerBarHeight } from '@/utils/playerBar'
 import { GripVertical, Play, X } from 'lucide-react'
 
 interface QueueDrawerProps {
@@ -42,6 +45,8 @@ interface QueueDrawerProps {
 
 /** Fixed row height (px); keep in step with `.queue-drawer-row` in index.css. */
 const ROW_HEIGHT = 52
+const QUEUE_MIN_HEIGHT = 180
+const isHeight = (v: unknown): v is number | null => v === null || (typeof v === 'number' && v > 0)
 
 export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
   const { queue, currentIndex, shuffle, order, setTrack, removeFromQueue, moveQueueItem } =
@@ -75,6 +80,8 @@ export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
   activePosRef.current = activePos
 
   const listRef = useRef<HTMLDivElement>(null)
+  // dragged height in px; null is the stylesheet's default
+  const [height, setHeight] = useLocalStorageState<number | null>('queueHeight', null, isHeight)
   const virtualizer = useVirtualizer({
     count: open ? queue.length : 0,
     getScrollElement: () => listRef.current,
@@ -131,7 +138,23 @@ export function QueueDrawer({ open, onOpenChange }: QueueDrawerProps) {
   if (!open) return null
 
   return (
-    <div className="queue-drawer" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="queue-drawer"
+      style={height == null ? undefined : { height }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <ResizeHandle
+        axis="y"
+        invert
+        className="queue-handle"
+        label="Resize queue"
+        getSize={(el) => el.parentElement!.offsetHeight}
+        onSize={(px) => {
+          const max = window.innerHeight - getPlayerBarHeight() - 12
+          setHeight(Math.round(Math.max(QUEUE_MIN_HEIGHT, Math.min(px, max))))
+        }}
+        onReset={() => setHeight(null)}
+      />
       <div className="queue-drawer-header">
         <h3 style={{ margin: 0, fontSize: 16, fontFamily: 'var(--font-display)', color: 'var(--outline)' }}>
           queue{shuffle ? ' · shuffled' : ''}

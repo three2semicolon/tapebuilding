@@ -756,6 +756,7 @@ export function LibraryView({
           />
         ) : (
           <TrackTable
+            tableId="library"
             showYear
             tracks={tracks}
             selected={Array.from(selectedPaths)}

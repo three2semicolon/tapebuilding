@@ -226,6 +226,7 @@ export function Sidebar({
     return (
       <div
         key={pl.name}
+        title={title}
         className={`playlist-row ${isSelected ? 'selected' : ''}`}
         style={depth > 0 ? { paddingLeft: 24 + depth * 14 } : undefined}
         onClick={() => {
@@ -306,11 +307,12 @@ export function Sidebar({
         {NAV_ITEMS.map((item) => (
           <button
             key={item.id}
+            title={item.label}
             className={`sidebar-nav-btn ${isNavActive(item.id) ? 'active' : ''}`}
             onClick={() => handleNavClick(item.id)}
           >
             <Icon as={item.icon} size={14} />
-            {item.label}
+            <span className="sidebar-label">{item.label}</span>
           </button>
         ))}
       </nav>

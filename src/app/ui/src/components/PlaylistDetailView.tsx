@@ -744,7 +744,7 @@ export function PlaylistDetailView({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '240px 1fr', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '240px minmax(0, 1fr)', gap: 16 }}>
         {/* sidebar within detail view */}
         <div className="card" style={{ height: 'fit-content' }}>
           <CoverImage playlist={playlist} size={140} />
@@ -855,6 +855,7 @@ export function PlaylistDetailView({
           )}
 
           <TrackTable
+            tableId="playlist"
             tracks={visibleEntries}
             selected={Array.from(selectedPaths)}
             onRowClick={(t) => playRows(visibleEntries, t as PlaylistEntry)}
@@ -893,6 +894,7 @@ export function PlaylistDetailView({
                 {filtering ? `${visibleGhosts.length} of ${ghosts.length}` : ghosts.length} ghost{ghosts.length !== 1 ? 's' : ''} (not in crate)
               </h3>
               <TrackTable
+            tableId="playlist"
                 tracks={visibleGhosts}
                 selected={Array.from(selectedPaths)}
                 onRowClick={() => {}}
