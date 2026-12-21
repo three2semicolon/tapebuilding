@@ -1565,3 +1565,11 @@ button.player-bar-title { display: block; }
 :root[data-sidebar-collapsed] .sidebar-nav { padding-inline: 8px; }
 :root[data-sidebar-collapsed] :is(.sidebar-nav-btn, .sidebar-section-header, .sidebar .playlist-row) { display: flex; justify-content: center; padding-inline: 0; }
 :root[data-sidebar-collapsed] .sidebar .playlist-row { padding-left: 0 !important; }
+
+/* ---------- collapsible nav menu ---------- */
+.sidebar-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sidebar-nav.closed { display: none; }
+/* the icon-only sidebar always shows its icons */
+:root[data-sidebar-collapsed] .sidebar-nav.closed { display: flex; }
+:root[data-sidebar-collapsed] .nav-toggle { display: none; }
+.sidebar-logo { min-width: 0; overflow-wrap: anywhere; }

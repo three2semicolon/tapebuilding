@@ -9,7 +9,7 @@ const RealImage = globalThis.Image
 beforeEach(() => {
   probes = []
   document.head.innerHTML =
-    '<title>tapedeck · the crate</title>' +
+    '<title>the crate</title>' +
     '<link rel="icon" type="image/svg+xml" href="/favicon.svg" />' +
     '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />'
   globalThis.Image = class {
@@ -31,25 +31,25 @@ const hrefs = () => Array.from(document.head.querySelectorAll('link[rel~="icon"]
 
 describe('pageTitle', () => {
   it('joins the non-empty parts and ends with the app name', () => {
-    expect(pageTitle('Album', 'Artist')).toBe('album · artist · tapedeck')
-    expect(pageTitle('"foo"', 'library')).toBe('"foo" · library · tapedeck')
-    expect(pageTitle(null, '  ', undefined)).toBe('tapedeck')
+    expect(pageTitle('Album', 'Artist')).toBe('album · artist · the crate')
+    expect(pageTitle('"foo"', 'library')).toBe('"foo" · library · the crate')
+    expect(pageTitle(null, '  ', undefined)).toBe('the crate')
   })
 })
 
 describe('useDocumentMeta', () => {
   it('sets the title and puts it back on unmount', () => {
-    const { unmount, rerender } = renderHook((p) => useDocumentMeta(p), { initialProps: { title: 'One · tapedeck' } })
-    expect(document.title).toBe('One · tapedeck')
-    rerender({ title: 'Two · tapedeck' })
-    expect(document.title).toBe('Two · tapedeck')
+    const { unmount, rerender } = renderHook((p) => useDocumentMeta(p), { initialProps: { title: 'One · the crate' } })
+    expect(document.title).toBe('One · the crate')
+    rerender({ title: 'Two · the crate' })
+    expect(document.title).toBe('Two · the crate')
     unmount()
-    expect(document.title).toBe('tapedeck · the crate')
+    expect(document.title).toBe('the crate')
   })
 
   it('leaves the title alone when none is given', () => {
     renderHook(() => useDocumentMeta({}))
-    expect(document.title).toBe('tapedeck · the crate')
+    expect(document.title).toBe('the crate')
   })
 
   it('swaps in the icon only after it loads, and restores the defaults', () => {

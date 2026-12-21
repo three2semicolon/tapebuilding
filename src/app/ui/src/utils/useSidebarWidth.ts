@@ -6,7 +6,9 @@ const SIDEBAR_MIN = 180
 const SIDEBAR_MAX = 480
 
 /** Dragging well under the minimum collapses to covers only. */
-export function snapSidebarWidth(px: number): number {
+export function snapSidebarWidth(px: number, fromKey = false): number {
+  // one key press can't travel the gap between collapsed and the minimum, so it jumps it
+  if (fromKey && px < SIDEBAR_MIN) return px > SIDEBAR_COLLAPSED && px < (SIDEBAR_MIN + SIDEBAR_COLLAPSED) / 2 ? SIDEBAR_MIN : SIDEBAR_COLLAPSED
   if (px < (SIDEBAR_MIN + SIDEBAR_COLLAPSED) / 2) return SIDEBAR_COLLAPSED
   return Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, px)))
 }
@@ -24,7 +26,7 @@ export function useSidebarWidth() {
     root.toggleAttribute('data-sidebar-collapsed', width != null && snapSidebarWidth(width) === SIDEBAR_COLLAPSED)
   }, [width])
 
-  const resize = useCallback((px: number) => setWidth(snapSidebarWidth(px)), [setWidth])
+  const resize = useCallback((px: number, fromKey?: boolean) => setWidth(snapSidebarWidth(px, fromKey)), [setWidth])
   const reset = useCallback(() => setWidth(null), [setWidth])
   return { resize, reset }
 }

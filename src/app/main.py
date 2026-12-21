@@ -18,6 +18,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+import html
 import logging
 import os
 from pathlib import Path
@@ -39,6 +40,7 @@ from app.runners import (  # noqa: F401
     _run_unmatched_spotify,
     _run_validate,
 )
+from lib import config
 from lib.exclusion import build_exclude_tokens, load_exclude_names
 from lib.paths import archive_path, playlists_path, strict_crate_root
 from organize.cleanup.apply import get_beets_db_stale_since
@@ -264,6 +266,13 @@ _ROOT_PUBLIC_FILES = frozenset({
 })
 
 
+def _spa_index():
+    """index.html with the configured TITLE filled in."""
+    title = html.escape(config.TITLE.strip() or "the crate")
+    page = (_DIST_DIR / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(page.replace("the crate", title))
+
+
 # Serve the built React SPA for any route not handled by the API routers.
 # Registered LAST so /api, /files, /static, /assets all take precedence.
 if _DIST_DIR.is_dir():
@@ -283,7 +292,7 @@ if _DIST_DIR.is_dir():
         # can file-like paths. See _is_spa_route for what counts as a route.
         if not _is_spa_route(full_path):
             return Response(status_code=404)
-        return FileResponse(str(_DIST_DIR / "index.html"))
+        return _spa_index()
 
     @app.api_route("/{full_path:path}", methods=["POST", "PUT", "PATCH", "DELETE"])
     async def spa_fallback_other(full_path: str):

@@ -7,7 +7,7 @@ interface ResizeHandleProps {
   className?: string
   /** Current size in px, read when a drag or key press begins. */
   getSize: (handle: HTMLElement) => number
-  onSize: (px: number) => void
+  onSize: (px: number, fromKey?: boolean) => void
   onReset: () => void
   /** The size shrinks as the pointer moves right / down (handle on the leading edge). */
   invert?: boolean
@@ -48,7 +48,7 @@ export function ResizeHandle({ label, axis, className = '', getSize, onSize, onR
         if (e.key !== less && e.key !== more) return
         e.preventDefault()
         e.stopPropagation()
-        onSize(getSize(e.currentTarget) + sign * (e.key === more ? STEP : -STEP))
+        onSize(getSize(e.currentTarget) + sign * (e.key === more ? STEP : -STEP), true)
       }}
     />
   )

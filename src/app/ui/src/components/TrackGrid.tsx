@@ -8,6 +8,7 @@
  * so it's a drop-in replacement in LibraryView.
  */
 
+import { albumCoverPaths } from '@/utils/albumCovers'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { playlistDisplayName, type LibraryRow } from '@/services/api'
 import { MoreVertical } from 'lucide-react'
@@ -115,6 +116,8 @@ export function TrackGrid({
   const isPlaying = (track: LibraryRow) =>
     playingCrateRel != null && track.crate_rel === playingCrateRel
 
+  const coverOf = albumCoverPaths(tracks)
+
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -152,9 +155,9 @@ export function TrackGrid({
                   }}
                 />
                 <div className="track-card-cover">
-                  {track.crate_rel ? (
+                  {coverOf(track) ? (
                     <img
-                      src={`/api/library/cover?path=${encodeURIComponent(track.crate_rel)}`}
+                      src={`/api/library/cover?path=${encodeURIComponent(coverOf(track)!)}`}
                       alt=""
                       width={80}
                       height={80}

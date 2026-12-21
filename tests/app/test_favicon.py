@@ -42,3 +42,14 @@ def test_fallback_serves_root_icons_but_not_other_dotted_paths(client):
         assert resp.status_code == 200
         assert b"<svg" in resp.content
     assert client("GET", "/escape.txt").status_code == 404
+
+
+def test_index_uses_title_from_env(tmp_path, monkeypatch):
+    from app import main
+
+    (tmp_path / "index.html").write_text("<title>the crate</title>", encoding="utf-8")
+    monkeypatch.setattr(main, "_DIST_DIR", tmp_path)
+    monkeypatch.setenv("TITLE", "Tom & Co")
+    assert main._spa_index().body == b"<title>Tom &amp; Co</title>"
+    monkeypatch.delenv("TITLE")
+    assert main._spa_index().body == b"<title>the crate</title>"

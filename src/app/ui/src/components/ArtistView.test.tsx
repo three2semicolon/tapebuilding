@@ -105,7 +105,7 @@ describe('ArtistView', () => {
     expect(screen.getByText('Loose')).toBeInTheDocument()
     expect(screen.getByText('appears on')).toBeInTheDocument()
     expect(screen.getByText('The Mix')).toBeInTheDocument()
-    expect(document.title).toBe('foo · tapedeck')
+    expect(document.title).toBe('foo · the crate')
   })
 
   it('asks the backend for the decoded name when it contains a slash', async () => {

@@ -410,9 +410,9 @@ describe('LibraryView tab title', () => {
 
   it('says library, then the search in quotes once there is one', async () => {
     renderAt('/library')
-    await waitFor(() => expect(document.title).toBe('library · tapedeck'))
+    await waitFor(() => expect(document.title).toBe('library · the crate'))
     cleanup()
     renderAt('/library?q=foo')
-    await waitFor(() => expect(document.title).toBe('"foo" · library · tapedeck'))
+    await waitFor(() => expect(document.title).toBe('"foo" · library · the crate'))
   })
 })

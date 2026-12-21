@@ -6,6 +6,8 @@
  * nested inside folders, and any playlist not in the tree ("unfiled") at top level.
  */
 
+import { useLocalStorageState } from '@/utils/useLocalStorageState'
+import { APP_NAME } from '@/utils/useDocumentMeta'
 import { useState, useCallback, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -43,6 +45,8 @@ const NAV_ITEMS: {
   { id: 'config', label: 'config', icon: Settings },
 ]
 
+const isBool = (v: unknown): v is boolean => typeof v === 'boolean'
+
 export function Sidebar({
   playlists,
   onCreatePlaylist,
@@ -51,6 +55,7 @@ export function Sidebar({
   confirm,
   prompt,
 }: SidebarProps) {
+  const [navOpen, setNavOpen] = useLocalStorageState('navOpen', true, isBool)
   const navigate = useNavigate()
   const location = useLocation()
 
@@ -299,11 +304,19 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
-        <div className="sidebar-logo">tapedeck</div>
-        <div className="sidebar-tagline">the crate</div>
+        <div className="sidebar-logo">{APP_NAME}</div>
+        <button
+          className="btn small ghost nav-toggle"
+          onClick={() => setNavOpen(!navOpen)}
+          aria-expanded={navOpen}
+          aria-label={navOpen ? 'Hide menu' : 'Show menu'}
+          title={navOpen ? 'Hide menu' : 'Show menu'}
+        >
+          <Icon as={navOpen ? ChevronDown : ChevronRight} size={14} />
+        </button>
       </div>
 
-      <nav className="sidebar-nav">
+      <nav className={`sidebar-nav${navOpen ? '' : ' closed'}`}>
         {NAV_ITEMS.map((item) => (
           <button
             key={item.id}

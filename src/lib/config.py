@@ -72,6 +72,8 @@ _SETTINGS = {
     "PLAYLISTS_PATH": (None, None),
     "FFMPEG_PATH": (None, None),
     # library config (beets) - centralized path read by lib and organize
+    # name shown in the web app (sidebar and tab titles)
+    "TITLE": (None, "the crate"),
     "LIBRARY_CONFIG_PATH": (None, os.path.join(_REPO_ROOT, "library_config.yaml")),
     # download
     "DOWNLOAD_FORMAT": (None, "mp3"),

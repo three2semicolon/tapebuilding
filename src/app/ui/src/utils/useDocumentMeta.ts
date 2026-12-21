@@ -8,7 +8,9 @@ import { useEffect } from 'react'
  * back when the page unmounts or the values change.
  */
 
-export const APP_NAME = 'tapedeck'
+/** TITLE from .env: the server writes it into index.html. */
+export const APP_NAME =
+  document.querySelector<HTMLMetaElement>('meta[name="app-title"]')?.content || 'the crate'
 
 /** "album · tapedeck": non-empty parts, forced lowercase, then the app name. */
 export function pageTitle(...parts: (string | null | undefined)[]): string {

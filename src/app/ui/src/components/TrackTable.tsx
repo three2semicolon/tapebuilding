@@ -31,6 +31,7 @@ import { createPortal } from 'react-dom'
 import { playlistDisplayName, type LibraryRow, type PlaylistEntry } from '@/services/api'
 import { splitSlashCredit } from '@/utils/artistCredit'
 import { Icon } from './ui/Icon'
+import { albumCoverPaths } from '@/utils/albumCovers'
 import { ResizeHandle } from './ui/ResizeHandle'
 import { useColumnStore, type ResizableColumn } from '@/store/useColumnStore'
 import { MoreVertical } from 'lucide-react'
@@ -129,11 +130,6 @@ function crateRelOf(track: TrackRow): string | null {
   return track.crate_rel || null
 }
 
-/** Crate-relative path usable for cover-art URLs (never an absolute path). */
-function coverRelOf(track: TrackRow): string | null {
-  return track.crate_rel || null
-}
-
 export function TrackTable({
   tracks,
   selected: selectedProp,
@@ -160,6 +156,7 @@ export function TrackTable({
   const widths = useColumnStore((s) => s.tables[tableId])
   const setWidth = useColumnStore((s) => s.setWidth)
   const columns = buildColumns(hidden, widths ?? {})
+  const coverOf = useMemo(() => albumCoverPaths(tracks), [tracks])
 
   // the title column gives or takes the difference; once it is at its minimum,
   // the other resizable columns give way too
@@ -358,6 +355,7 @@ export function TrackTable({
                 <SortableTrackRow
                   key={rowKey(track)}
                   track={track}
+                  cover={coverOf(track)}
                   index={item.index}
                   virtualItem={item}
                   isSelected={isSelected(track)}
@@ -405,6 +403,8 @@ export function TrackTable({
 
 interface SortableTrackRowProps {
   track: TrackRow
+  /** path whose art to show: shared by the whole album */
+  cover: string | null
   index: number
   virtualItem: { start: number; size: number }
   isSelected: boolean
@@ -430,6 +430,7 @@ const noShift = () => null
 
 function SortableTrackRow({
   track,
+  cover,
   index,
   virtualItem,
   onClick,
@@ -541,10 +542,10 @@ function SortableTrackRow({
       )}
       <div className="cell track-index">{numberLabel}</div>
       {!hidden.has('cover') && <div className="cell track-cover">
-        {coverRelOf(track) ? (
+        {cover ? (
           <img
             className="cover-img"
-            src={`/api/library/cover?path=${encodeURIComponent(coverRelOf(track)!)}`}
+            src={`/api/library/cover?path=${encodeURIComponent(cover)}`}
             alt=""
             width={28}
             height={28}
