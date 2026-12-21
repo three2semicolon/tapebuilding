@@ -346,3 +346,12 @@ def _run_unmatched_spotify(job):
 
 def _run_unmatched_soundcloud(job):
     _run_unmatched(job, "soundcloud")
+
+
+def _run_beetsdb(job):
+    """rebuild beets.db from the files as they are (slow on a big crate)."""
+    from organize.cleanup.apply import clear_beets_db_stale, config_path, rebuild_db
+    crate = strict_crate_root()
+    if not rebuild_db(crate, config_path()):
+        raise RuntimeError("beets.db rebuild incomplete (see log)")
+    clear_beets_db_stale(crate)

@@ -14,6 +14,8 @@ import { Icon } from './ui/Icon'
 import { RefreshCw, Trash2, Link, AlertCircle, CheckCircle, Loader2 } from 'lucide-react'
 
 const Dialog = DialogPrimitive.Root
+const DialogPortal = DialogPrimitive.Portal
+const DialogOverlay = DialogPrimitive.Overlay
 const DialogContent = DialogPrimitive.Content
 const DialogTitle = DialogPrimitive.Title
 const DialogDescription = DialogPrimitive.Description
@@ -112,15 +114,21 @@ export function SyncPreviewPanel({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogPortal>
+      <DialogOverlay style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 300 }} />
       <DialogContent
         style={{
+          position: 'fixed',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          zIndex: 301,
+          width: 'min(700px, 92vw)',
           background: 'var(--container-dark)',
           border: '3px solid var(--outline)',
           borderRadius: '6px',
           padding: 0,
           color: 'var(--text-light)',
-          minWidth: 520,
-          maxWidth: 700,
           maxHeight: '85vh',
           display: 'flex',
           flexDirection: 'column',
@@ -312,6 +320,7 @@ export function SyncPreviewPanel({
           </button>
         </div>
       </DialogContent>
+      </DialogPortal>
     </Dialog>
   )
 }

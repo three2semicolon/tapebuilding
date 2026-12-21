@@ -650,3 +650,15 @@ class TestTwoPhaseSwap:
         assert "files moving to singles/  : 0" in out
 
 
+
+
+def test_rebuild_db_leaves_files_where_they_are(tmp_path, make_tagged_file):
+    """the library config says move/write; the rebuild must not."""
+    from pathlib import Path
+
+    from organize.cleanup.apply import rebuild_db
+
+    track = Path(make_tagged_file("singles/oddly_named.mp3", artist="A", title="T"))
+    before = track.read_bytes()
+    assert rebuild_db(str(tmp_path), "unused") is True
+    assert track.read_bytes() == before

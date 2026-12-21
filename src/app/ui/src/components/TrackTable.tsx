@@ -17,15 +17,17 @@ import {
   DndContext,
   DragOverlay,
   type DragEndEvent as DragEndEventType,
+  type DragStartEvent,
   KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
 import { closestCenter } from '@dnd-kit/core'
-import { SortableContext, useSortable } from '@dnd-kit/sortable'
-import { useVirtualizer } from '@tanstack/react-virtual'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { SortableContext, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
+import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { playlistDisplayName, type LibraryRow, type PlaylistEntry } from '@/services/api'
 import { splitSlashCredit } from '@/utils/artistCredit'
 import { Icon } from './ui/Icon'
@@ -152,8 +154,11 @@ export function TrackTable({
   const parentRef = useRef<HTMLDivElement>(null)
   const [internalSelected, setInternalSelected] = useState<Set<string>>(new Set())
   const anchorIndexRef = useRef<number | null>(null)
-  const isDraggingRef = useRef(false)
-  const scrollAnimationRef = useRef<number | null>(null)
+  // the row being dragged, and its position (read by the virtualizer)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const activePos = activeId == null ? -1 : tracks.findIndex((t) => rowKey(t) === activeId)
+  const activePosRef = useRef(-1)
+  activePosRef.current = activePos
 
   // Controlled selection: use prop if provided, otherwise internal state.
   const selectedSet = useMemo(
@@ -165,7 +170,7 @@ export function TrackTable({
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor)
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
 
   const virtualizer = useVirtualizer({
@@ -173,6 +178,16 @@ export function TrackTable({
     getScrollElement: () => parentRef.current,
     estimateSize: () => rowHeight,
     overscan,
+    // keep the dragged row mounted while the list scrolls under it
+    rangeExtractor: (range) => {
+      const base = defaultRangeExtractor(range)
+      const a = activePosRef.current
+      if (a >= 0 && a < range.count && !base.includes(a)) {
+        base.push(a)
+        base.sort((x, y) => x - y)
+      }
+      return base
+    },
   })
 
   const totalHeight = virtualizer.getTotalSize()
@@ -236,38 +251,7 @@ export function TrackTable({
     }
   }
 
-  const handleDragStart = () => {
-    isDraggingRef.current = true
-  }
-
-  const handleDragEndEvent = () => {
-    isDraggingRef.current = false
-    if (scrollAnimationRef.current != null) {
-      cancelAnimationFrame(scrollAnimationRef.current)
-      scrollAnimationRef.current = null
-    }
-  }
-
-  // Autoscroll: when dragging near the top/bottom edge of the scroll container,
-  // keep scrolling the container so the user can drag past the visible area.
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isDraggingRef.current || !parentRef.current) return
-
-      const rect = parentRef.current.getBoundingClientRect()
-      const threshold = 40
-      const speed = 15
-
-      if (e.clientY > rect.bottom - threshold) {
-        parentRef.current.scrollTop += speed
-      } else if (e.clientY < rect.top + threshold) {
-        parentRef.current.scrollTop -= speed
-      }
-    }
-
-    window.addEventListener('mousemove', handleMouseMove)
-    return () => window.removeEventListener('mousemove', handleMouseMove)
-  }, [])
+  const handleDragStart = ({ active }: DragStartEvent) => setActiveId(String(active.id))
 
   return (
     <DndContext
@@ -275,9 +259,10 @@ export function TrackTable({
       collisionDetection={closestCenter}
       onDragStart={handleDragStart}
       onDragEnd={(event) => {
+        setActiveId(null)
         handleDragEnd(event)
-        handleDragEndEvent()
       }}
+      onDragCancel={() => setActiveId(null)}
     >
       <ContextMenu>
         <ContextMenuTrigger asChild>
@@ -316,7 +301,7 @@ export function TrackTable({
         </div>
 
         {/* Virtual body */}
-        <SortableContext items={tracks.map(rowKey)}>
+        <SortableContext items={tracks.map(rowKey)} strategy={noShift}>
           <div style={{ height: totalHeight, position: 'relative' }}>
             {virtualItems.map((item) => {
               const track = tracks[item.index]
@@ -348,8 +333,19 @@ export function TrackTable({
           </div>
         </SortableContext>
 
-        {/* DragOverlay at the DndContext level, outside the scroll container */}
-        {onReorder && <DragOverlay />}
+        {/* what you're holding: portalled so the scroll container can't clip it */}
+        {onReorder &&
+          createPortal(
+            <DragOverlay zIndex={400} dropAnimation={null}>
+              {activePos >= 0 ? (
+                <div className="track-drag-overlay">
+                  <span className="track-title">{tracks[activePos].title}</span>
+                  <span className="track-sub">{tracks[activePos].artist}</span>
+                </div>
+              ) : null}
+            </DragOverlay>,
+            document.body
+          )}
           </div>
         </ContextMenuTrigger>
         {contextMenu}
@@ -380,6 +376,9 @@ interface SortableTrackRowProps {
   onAlbumClick?: (track: TrackRow) => void
 }
 
+/** Rows stay put while dragging; the overlay and the drop line show the move. */
+const noShift = () => null
+
 function SortableTrackRow({
   track,
   index,
@@ -401,10 +400,10 @@ function SortableTrackRow({
   onArtistClick,
   onAlbumClick,
 }: SortableTrackRowProps) {
-  const { attributes, listeners, setNodeRef, transform } = useSortable({
-    id: rowKey(track),
-    disabled,
-  })
+  const { attributes, listeners, setNodeRef, isDragging, isOver, activeIndex, overIndex } =
+    useSortable({ id: rowKey(track), disabled })
+  // the line shows where the track lands: below the row when moving down, above when moving up
+  const drop = isOver && !isDragging ? (overIndex > activeIndex ? ' drop-after' : ' drop-before') : ''
 
   const title = 'title' in track ? track.title : ''
   const artist = 'artist' in track ? track.artist : ''
@@ -422,14 +421,14 @@ function SortableTrackRow({
     numberLabel = multiDisc ? `${track.disc || 1}.${n}` : n
   }
 
-  const dragOffset = transform ? ` translate(${transform.x}px, ${transform.y}px)` : ''
   const style: React.CSSProperties = {
     position: 'absolute',
-    top: 0,
+    // `top`, never `transform`: dnd-kit measures rows with transforms stripped,
+    // so translated rows all look like the first one and drops land there
+    top: virtualItem.start,
     left: 0,
     right: 0,
     height: virtualItem.size,
-    transform: `translateY(${virtualItem.start}px)${dragOffset}`,
     display: 'grid',
     gridTemplateColumns: columns,
     alignItems: 'center',
@@ -481,7 +480,7 @@ function SortableTrackRow({
     <div
       ref={setNodeRef}
       style={style}
-      className={`track-row${isPlaying ? ' playing' : ''}${isSelected ? ' selected' : ''}`}
+      className={`track-row${isPlaying ? ' playing' : ''}${isSelected ? ' selected' : ''}${isDragging ? ' dragging' : ''}${drop}`}
       onClick={handleRowClick}
       onPointerDownCapture={handlePointerDownCapture}
     >

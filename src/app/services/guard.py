@@ -77,6 +77,21 @@ def resolve_track_in(root, p):
     return resolve_in(root, s)
 
 
+def confine_track_in(root, p):
+    """:func:`confine` that also takes an absolute path, accepted only when it
+    points inside ``root``."""
+    s = str(p)
+    if not (os.path.isabs(s) or re.match(r"^[A-Za-z]:[\\/]", s)):
+        return confine(root, s)
+    real_root = os.path.realpath(root)
+    candidate = os.path.realpath(s)
+    try:
+        inside = os.path.commonpath([candidate, real_root]) == real_root
+    except ValueError:
+        inside = False
+    return candidate if inside else None
+
+
 def safe_playlist_name(name):
     """Validate a playlist name: non-empty, no separators, not ``.``/``..``."""
     if not name or "/" in name or "\\" in name or name in (".", ".."):

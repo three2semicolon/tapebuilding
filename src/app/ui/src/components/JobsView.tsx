@@ -4,9 +4,10 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, type Job } from '@/services/api'
 import { useInterval } from '@/utils/useInterval'
+import { SyncPreviewPanel } from './SyncPreviewPanel'
 import { type ToastShowOptions } from '@/components/ui/Toast'
 
 interface JobsViewProps {
@@ -15,7 +16,10 @@ interface JobsViewProps {
   toastError?: (message: string, duration?: number) => string
 }
 
-export function JobsView({ onRefresh, toastError }: JobsViewProps) {
+export function JobsView({ onRefresh, showToast, toastError }: JobsViewProps) {
+  const queryClient = useQueryClient()
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [rescanning, setRescanning] = useState(false)
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['jobs'],
@@ -89,6 +93,28 @@ export function JobsView({ onRefresh, toastError }: JobsViewProps) {
     }
   }
 
+  const handleRescan = async () => {
+    setRescanning(true)
+    try {
+      await api.rescanLibrary()
+      await queryClient.invalidateQueries()
+      showToast?.('Library rescanned', { type: 'success' })
+    } catch (err) {
+      toastError?.(`Rescan failed: ${err}`)
+    } finally {
+      setRescanning(false)
+    }
+  }
+
+  const handleBeetsDb = async () => {
+    try {
+      await api.createJob('beetsdb', '')
+      refetch()
+    } catch (err) {
+      toastError?.(`Failed to start beets.db update: ${err}`)
+    }
+  }
+
   const handleDelete = async (jobId: string) => {
     try {
       await api.deleteJob(jobId)
@@ -139,9 +165,9 @@ export function JobsView({ onRefresh, toastError }: JobsViewProps) {
           <div style={{ fontSize: 10, color: 'var(--outline-soft)', marginTop: 6 }}>click to dismiss</div>
         </div>
       )}
-      <div className="page-header">
+      <div className="page-header" style={{ flexWrap: 'wrap', gap: 8 }}>
         <h2>jobs</h2>
-        <div className="page-actions">
+        <div className="page-actions" style={{ flexWrap: 'wrap' }}>
           {staleSince && (
             <span
               style={{
@@ -161,6 +187,9 @@ export function JobsView({ onRefresh, toastError }: JobsViewProps) {
           <button className="btn secondary" onClick={() => refetch()}>
             refresh
           </button>
+          <button className="btn secondary" onClick={() => setPreviewOpen(true)}>
+            preview sync
+          </button>
           <button className="btn secondary" onClick={handleCreateSync}>
             sync playlists
           </button>
@@ -174,6 +203,35 @@ export function JobsView({ onRefresh, toastError }: JobsViewProps) {
           </button>
         </div>
       </div>
+
+      <div className="card">
+        <h3>library</h3>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn secondary" onClick={handleRescan} disabled={rescanning}>
+            {rescanning ? 'rescanning…' : 'rescan library'}
+          </button>
+          <button
+            className="btn secondary"
+            onClick={handleBeetsDb}
+            disabled={jobs.some((j) => j.type === 'beetsdb' && (j.state === 'queued' || j.state === 'running'))}
+          >
+            update beets.db
+          </button>
+        </div>
+        <p className="muted" style={{ fontSize: 11, marginBottom: 0 }}>
+          Updating beets.db can take a long time, and other jobs wait until it finishes.
+        </p>
+      </div>
+
+      <SyncPreviewPanel
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        showToast={showToast}
+        onSyncComplete={() => {
+          refetch()
+          queryClient.invalidateQueries({ queryKey: ['playlists'] })
+        }}
+      />
 
       <div className="card">
         <h3>cleanup / organize</h3>

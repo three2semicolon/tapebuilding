@@ -17,7 +17,7 @@ from app.services.artists import (
     album_credit, artist_key, build_artist_list, build_artist_page, group_by_album,
 )
 from app.services.dedupe import DedupeError, resolve_group, undo_dedupe
-from app.services.guard import confine, resolve_in, resolve_track_in
+from app.services.guard import confine, confine_track_in, resolve_in, resolve_track_in
 from app.services.journaled import journaled_move, journaled_tag
 from app.services.library_index import _year_of, default_index as _lib_index
 from app.services.membership import build_index, invalidate_index as invalidate_membership
@@ -457,10 +457,10 @@ def library_update(path: str, fields: dict):
 @router.post("/api/library/move")
 def library_move(src: str, dst: str):
     root = strict_crate_root()
-    actual_src = resolve_in(root, src)
+    actual_src = resolve_track_in(root, src)
     if actual_src is None:
         return JSONResponse({"error": "source not found"}, status_code=404)
-    actual_dst = confine(root, dst)
+    actual_dst = confine_track_in(root, dst)
     if actual_dst is None:
         return JSONResponse({"error": "destination outside crate"}, status_code=400)
     final, status = journaled_move(root, actual_src, actual_dst)

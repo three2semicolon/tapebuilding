@@ -28,6 +28,7 @@ from app.routers import files, folders, jobs as jobs_router, library, pages, pla
 # app.routers.jobs (which does `from app.main import _run_*`) and the test
 # suite (which patches main_module._run_*) both work.
 from app.runners import (  # noqa: F401
+    _run_beetsdb,
     _run_cleanup,
     _run_download,
     _run_import,

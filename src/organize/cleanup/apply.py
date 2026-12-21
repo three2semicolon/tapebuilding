@@ -12,6 +12,7 @@ every mutating step on the --apply path goes through organize.journal
 import glob
 import os
 import sys
+import tempfile
 import time
 import uuid
 import datetime
@@ -108,37 +109,65 @@ def backup_db(db, keep=DB_BACKUPS_KEPT):
     return bak
 
 
+# the rebuild only indexes what is already there. the library config used for
+# downloads says move/write, which would rename and retag files here and break
+# playlist entries, so the rebuild gets its own config.
+REBUILD_DB_CONFIG = """\
+import:
+  move: no
+  copy: no
+  write: no
+  autotag: no
+  resume: no
+  incremental: no
+  duplicate_action: keep
+plugins: []
+"""
+
+
 def rebuild_db(crate, config_path):
     """fresh beets.db matching the reorganized crate: back up (not delete)
-    the old db, then as-is reimport (no autotag, no MusicBrainz lookups) of
-    albums/ and singles/. if either exit non-zero the backup path is
+    the old db, then index albums/ and singles/ in place (no file is moved or
+    rewritten). ``config_path`` is not used, see REBUILD_DB_CONFIG.
+
+    returns True on success. if an import exits non-zero the backup path is
     printed so the old db can be restored by hand."""
     import subprocess
     db = os.path.join(crate, 'beets.db')
     bak = backup_db(db)
     if bak:
         print(f"\nbacked up existing beets.db -> {bak}")
-    base = [sys.executable, '-m', 'beets', '--config', config_path,
-            '--directory', crate, '--library', db]
-    print("\n=== rebuilding beets.db (as-is, no musicbrainz) ===")
     failed = []
-    if os.path.isdir(os.path.join(crate, 'albums')):
-        print("  importing albums/...")
-        r = subprocess.run(base + ['import', '-A', '-q', os.path.join(crate, 'albums')], check=False)
-        if r.returncode != 0:
-            failed.append(('albums/', r.returncode))
-    if os.path.isdir(os.path.join(crate, 'singles')):
-        print("  importing singles/...")
-        r = subprocess.run(base + ['import', '-A', '-q', '-s', os.path.join(crate, 'singles')], check=False)
-        if r.returncode != 0:
-            failed.append(('singles/', r.returncode))
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = os.path.join(tmp, 'rebuild.yaml')
+        with open(cfg, 'w', encoding='utf-8') as f:
+            f.write(REBUILD_DB_CONFIG)
+        base = [sys.executable, '-m', 'beets', '--config', cfg,
+                '--directory', crate, '--library', db]
+        print("\n=== rebuilding beets.db (index only, no musicbrainz) ===")
+        for folder, flags in (('albums', []), ('singles', ['-s'])):
+            if not os.path.isdir(os.path.join(crate, folder)):
+                continue
+            print(f"  importing {folder}/...")
+            # line by line through print(), so the web job log shows progress
+            with subprocess.Popen(
+                base + ['import', '-A', '-q', *flags, os.path.join(crate, folder)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, errors='replace',
+            ) as proc:
+                for line in proc.stdout:
+                    print(line.rstrip())
+            if proc.returncode != 0:
+                failed.append((f'{folder}/', proc.returncode))
     if failed:
         for what, code in failed:
             print(f"  WARNING: beets import of {what} exited {code}", file=sys.stderr)
         if bak:
             print(f"  the previous db is intact at {bak} - restore it by renaming it back "
                   "to beets.db if this rebuild is incomplete.", file=sys.stderr)
+        return False
     print("  done. library.csv will regenerate on the next export.")
+    return True
 
 
 def config_path():
@@ -627,8 +656,8 @@ def _final_reporting(crate, apply, no_tag_write, tag_writes, album_tag_writes,
     print("      (or re-run --apply --rebuild-db next time)")
 
     if rebuild_db_flag:
-        rebuild_db(crate, config_path())
-        clear_beets_db_stale(crate)
+        if rebuild_db(crate, config_path()):
+            clear_beets_db_stale(crate)
     elif apply:
         mark_beets_db_stale(crate)
 

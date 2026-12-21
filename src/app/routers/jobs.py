@@ -17,6 +17,7 @@ router = APIRouter()
 
 def _runners():
     from app.main import (
+        _run_beetsdb,
         _run_cleanup,
         _run_download,
         _run_import,
@@ -35,6 +36,7 @@ def _runners():
         "preimport": _run_preimport,
         "import": _run_import,
         "organize": _run_organize,
+        "beetsdb": _run_beetsdb,
         "unmatched-spotify": _run_unmatched_spotify,
         "unmatched-soundcloud": _run_unmatched_soundcloud,
     }

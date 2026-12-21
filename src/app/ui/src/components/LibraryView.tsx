@@ -18,11 +18,10 @@ import { TagEditorDialog } from './TagEditorDialog'
 import { AddSongsPanel } from './AddSongsPanel'
 import { albumPath } from './AlbumView'
 import { playRows, playRowsNext, queueRows } from '@/store/playback'
-import { SyncPreviewPanel } from './SyncPreviewPanel'
 import { Icon } from './ui/Icon'
 import { isViewMode, ViewToggle, type ViewMode } from './ui/ViewToggle'
 import { useLocalStorageState } from '@/utils/useLocalStorageState'
-import { SortAsc, SortDesc, RefreshCw, Play, ListPlus, ListMusic, Copy } from 'lucide-react'
+import { SortAsc, SortDesc, Play, ListPlus, ListMusic, Copy } from 'lucide-react'
 import { usePlayerStore } from '@/store/usePlayerStore'
 import { fetchAllLibraryRows } from '@/utils/fetchAllRows'
 import { artistPath, firstArtist } from '@/utils/artistCredit'
@@ -96,7 +95,6 @@ export function LibraryView({
   const [advanced, setAdvanced] = useState(
     Boolean(committedArtist || committedAlbum || committedPlaylist || committedYear)
   )
-  const [syncPreviewOpen, setSyncPreviewOpen] = useState(false)
   const [addSongsOpen, setAddSongsOpen] = useState(false)
 
   const sortOptions = [
@@ -576,17 +574,6 @@ export function LibraryView({
           >
             <Icon as={ListPlus} size={12} /> queue all
           </button>
-          <button className="btn secondary" onClick={async () => {
-            try {
-              await api.rescanLibrary()
-              await queryClient.invalidateQueries()
-              showToast?.('Library rescanned', { type: 'success' })
-            } catch (err) {
-              toastError?.(`Rescan failed: ${err}`)
-            }
-          }}>
-            rescan
-          </button>
           <ViewToggle
             value={viewMode}
             onChange={(v) => {
@@ -620,14 +607,6 @@ export function LibraryView({
               {params.dir === 'asc' ? <SortAsc size={13} /> : <SortDesc size={13} />}
             </button>
           </div>
-          <button
-            className="btn small secondary"
-            onClick={() => setSyncPreviewOpen(true)}
-            title="Sync preview"
-          >
-            <Icon as={RefreshCw} size={12} />
-            sync
-          </button>
         </div>
       </div>
 
@@ -878,16 +857,6 @@ export function LibraryView({
           }}
         />
       )}
-
-      <SyncPreviewPanel
-        open={syncPreviewOpen}
-        onOpenChange={setSyncPreviewOpen}
-        showToast={showToast}
-        onSyncComplete={() => {
-          queryClient.invalidateQueries({ queryKey: ['playlists'] })
-          queryClient.invalidateQueries({ queryKey: ['library'] })
-        }}
-      />
     </div>
   )
 }
